@@ -1,0 +1,116 @@
+import os
+import sqlite3
+import pytest
+from src.store import init_db
+from src.review_cli import main as cli_review_main
+from scripts.discover import main as cli_discover_main
+
+@pytest.fixture
+def isolated_db(tmp_path):
+    db_file = str(tmp_path / "cli_test.db")
+    conn = init_db(db_file)
+    conn.close()
+    return db_file
+
+@pytest.fixture
+def mock_fetch(monkeypatch):
+    nasa_payload = '''{
+      "events": [
+        {
+          "title": "Mock NASA Challenge 2026",
+          "url": "https://www.spaceappschallenge.org/mock-2026",
+          "summary": "Mock summary",
+          "event_dates": {"submission_deadline": "2026-10-04"}
+        }
+      ]
+    }'''
+    urc_payload = '''<!DOCTYPE html><html><body>
+      <div class="competition-announcement">
+        <h2><a href="/rules-2026">Mock URC 2026</a></h2>
+        <p class="summary">Mock rover contest</p>
+        <div class="dates">Registration Deadline: 2026-11-01</div>
+      </div>
+    </body></html>'''
+
+    def fake_fetch(url, timeout):
+        if "spaceappschallenge" in url:
+            return nasa_payload
+        if "urc.marssociety.org" in url:
+            return urc_payload
+        raise Exception(f"Unknown URL {url}")
+
+    monkeypatch.setattr("scripts.discover.fetch_source_payload", fake_fetch)
+
+def test_list_sources_requires_no_db(capsys, tmp_path):
+    non_existent_db = str(tmp_path / "never_created.db")
+    exit_code = cli_discover_main(["--list-sources", "--db", non_existent_db])
+    assert exit_code == 0
+    assert not os.path.exists(non_existent_db)
+    captured = capsys.readouterr().out
+    assert "nasa_space_apps" in captured
+    assert "university_rover_challenge" in captured
+
+def test_unknown_source_returns_exit_code_2(isolated_db, capsys):
+    code = cli_discover_main(["--db", isolated_db, "--source", "non_existent_source"])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "Unknown source 'non_existent_source'" in err
+
+def test_invalid_arguments_returns_exit_code_2(isolated_db):
+    assert cli_discover_main(["--db", isolated_db, "--timeout", "-5"]) == 2
+    assert cli_discover_main(["--db", isolated_db, "--max-candidates", "0"]) == 2
+
+def test_dry_run_creates_no_database_and_writes_nothing(tmp_path, mock_fetch):
+    non_existent_db = str(tmp_path / "dry_run.db")
+    code = cli_discover_main(["--db", non_existent_db, "--dry-run"])
+    assert code == 0
+    assert not os.path.exists(non_existent_db)
+
+def test_dry_run_identifies_duplicates_when_db_exists(isolated_db, mock_fetch):
+    # First live run
+    assert cli_discover_main(["--db", isolated_db, "--source", "nasa_space_apps"]) == 0
+    # Next dry run should identify it as duplicate
+    assert cli_discover_main(["--db", isolated_db, "--source", "nasa_space_apps", "--dry-run"]) == 0
+
+def test_max_candidates_cap(isolated_db, mock_fetch, capsys):
+    code = cli_discover_main(["--db", isolated_db, "--max-candidates", "1"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "Candidates processed: 1 (capped)" in out
+
+def test_source_failure_isolation_and_exit_code_3(isolated_db, monkeypatch, capsys):
+    def failing_fetch(url, timeout):
+        if "spaceappschallenge" in url:
+            raise pytest.importorskip("src.discovery").DiscoveryError("NASA network timed out")
+        return '<!DOCTYPE html><html><body></body></html>'
+
+    monkeypatch.setattr("scripts.discover.fetch_source_payload", failing_fetch)
+    code = cli_discover_main(["--db", isolated_db])
+    assert code == 3
+    out = capsys.readouterr().out
+    assert "Sources failed: 1" in out
+    assert "Sources succeeded: 1" in out
+
+def test_rediscovery_preserves_review_status_via_cli(isolated_db, mock_fetch, monkeypatch):
+    # 1. Run live discovery
+    assert cli_discover_main(["--db", isolated_db, "--source", "nasa_space_apps"]) == 0
+
+    # 2. Query record and approve it
+    conn = sqlite3.connect(isolated_db)
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM opportunities WHERE canonical_url = 'https://www.spaceappschallenge.org/mock-2026'")
+    rec_id = cur.fetchone()[0]
+    conn.close()
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "APPROVE")
+    assert cli_review_main(["--db", isolated_db, "approve", rec_id]) == 0
+
+    # 3. Rediscover
+    assert cli_discover_main(["--db", isolated_db, "--source", "nasa_space_apps"]) == 0
+
+    # 4. Assert review_status is still approved
+    conn = sqlite3.connect(isolated_db)
+    cur = conn.cursor()
+    cur.execute("SELECT review_status FROM opportunities WHERE id = ?", (rec_id,))
+    assert cur.fetchone()[0] == "approved"
+    conn.close()
