@@ -69,3 +69,12 @@ The monitoring engine identifies potentially outdated opportunities and deadline
 * **Inspect All Approved Records:**
   ```bash
   python -m src.monitor_cli --db opportunities.db
+
+## 9. Reviewer Decision Support
+
+The decision-support layer unifies model approval validation, freshness findings, and lifecycle consistency into a single diagnostic summary displayed via the review CLI.
+
+### A. Review Command
+To inspect a record with full provenance, evidence, and decision support:
+```bash
+python -m src.review_cli show <record_id>

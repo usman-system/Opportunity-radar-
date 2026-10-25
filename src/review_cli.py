@@ -49,6 +49,9 @@ def list_pending(conn: sqlite3.Connection) -> int:
     return 0
 
 def show_record(conn: sqlite3.Connection, record_id: str) -> int:
+    from datetime import date
+    from src.reviewer_support import build_review_summary
+
     record = get_record(conn, record_id)
     if record is None:
         print(f"Error: opportunity '{record_id}' was not found.", file=sys.stderr)
@@ -72,6 +75,30 @@ def show_record(conn: sqlite3.Connection, record_id: str) -> int:
     for label, key in fields:
         value = record.get(key)
         print(f"{label}:\n  {value if value not in (None, '') else 'Not provided'}")
+
+    # Decision Support Section
+    opp = _record_to_opportunity(record)
+    summary = build_review_summary(opp, today=date.today())
+
+    print("-" * 60)
+    print("REVIEWER DECISION SUPPORT")
+    print(f"Readiness: {summary.readiness}")
+    if summary.blockers:
+        print("Blockers:")
+        for b in summary.blockers:
+            print(f"  [X] {b.message}")
+    if summary.warnings:
+        print("Warnings:")
+        for w in summary.warnings:
+            print(f"  [!] {w.code}: {w.message}")
+    if summary.information:
+        print("Context:")
+        for info in summary.information:
+            print(f"  [i] {info.code}: {info.message}")
+    print("Recommended Actions:")
+    for i, act in enumerate(summary.recommended_actions, 1):
+        print(f"  {i}. {act}")
+    print("-" * 60)
     return 0
 
 def change_status(
@@ -94,18 +121,23 @@ def change_status(
             file=sys.stderr,
         )
         return 1
+    from datetime import date
+    today_iso = date.today().isoformat()
+
     if new_status == "approved":
         opportunity = _record_to_opportunity(record)
-        errors = opportunity.validate_for_approval()
+        opportunity.last_verified_at = today_iso
+        errors = opportunity.validate_for_approval(require_verified_date=True)
         if errors:
             print("Approval blocked. Fix these validation errors first:")
             for error in errors:
-                print(f"  - {error}")
+                print(f" - {error}")
             print(
                 "Note: passing validation checks does not independently "
                 "verify the authenticity of source evidence."
             )
             return 1
+
     action = "APPROVE" if new_status == "approved" else "REJECT"
     print(f"{action}: {record['title']}")
     print(f"ID: {record_id}")
@@ -114,7 +146,12 @@ def change_status(
         if answer != action:
             print("Cancelled. No changes made.")
             return 1
-    if not update_review_status(conn, record_id, new_status):
+
+    if new_status == "approved":
+        cur = conn.cursor()
+        cur.execute("UPDATE opportunities SET review_status = ?, last_verified_at = ? WHERE id = ?", (new_status, today_iso, record_id))
+        conn.commit()
+    elif not update_review_status(conn, record_id, new_status):
         print("Error: database update failed.", file=sys.stderr)
         return 1
     print(f"Review status updated to '{new_status}'.")
