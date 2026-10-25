@@ -15,7 +15,7 @@ python -m scripts.seed_stage6d --db data/production.db
 ```
 * Deduplication is enforced on `canonical_url`. Re-running seeding skips existing records without corrupting state.
 
-ª*3. Review Workflow CLIj*
+ï¿½*3. Review Workflow CLIj*
 Records default to `review_status = 'pending_review'`. Only `approved` records are visible on the public portal.
 
 * **List Pending Queue:**
@@ -50,5 +50,13 @@ uvicorn src.app:app --host 0.0.0.0 --port 8000 --workers 2
 **6. Backup & Recovery**
 Because SQLite is file-backed, backups can be taken safely with SQLite's `.backup` command:
 ```bash
-sqlite3 data/production.db ".backup 'data/backup_$(date +%Yem%d_%H$•4•S).db'"
+sqlite3 data/production.db ".backup 'data/backup_$(date +%Yem%d_%H$ï¿½4ï¿½S).db'"
 ```
+## 7. Controlled Opportunity Discovery
+
+The discovery system identifies potential student opportunities from explicitly registered, allowlisted sources without automatically approving or publishing them.
+
+### A. Core Operational Commands
+* **Inspect CLI Options:**
+  ```bash
+  python -m scripts.discover --help
