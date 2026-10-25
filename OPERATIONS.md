@@ -60,3 +60,12 @@ The discovery system identifies potential student opportunities from explicitly 
 * **Inspect CLI Options:**
   ```bash
   python -m scripts.discover --help
+
+## 8. Freshness & Lifecycle Monitoring
+
+The monitoring engine identifies potentially outdated opportunities and deadline inconsistencies without mutating records or overriding human review decisions.
+
+### A. Operational Commands
+* **Inspect All Approved Records:**
+  ```bash
+  python -m src.monitor_cli --db opportunities.db
