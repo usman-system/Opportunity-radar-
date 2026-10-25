@@ -1,3 +1,4 @@
+import sqlite3
 import pytest
 from src.models import Opportunity
 from src.store import get_record, init_db, insert_record
@@ -103,3 +104,76 @@ def test_already_reviewed_record_cannot_be_reviewed_again(
     assert main(["--db", db_path, "reject", record_id]) == 1
     assert "only pending records" in capsys.readouterr().err
     assert read_record(db_path, record_id)["review_status"] == "approved"
+
+
+def test_show_record_displays_formatted_structured_eligibility(db_path, capsys):
+    record_id = add_record(
+        db_path,
+        title="NASA Fellowship",
+        eligibility_evidence="Must be enrolled in college.",
+        evidence_url="https://nasa.gov/fellowship",
+    )
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE opportunities
+            SET education_levels = ?,
+                participation_mode = ?,
+                citizenship_requirement = ?,
+                eligible_countries = ?,
+                participation_cost = ?,
+                compensation = ?,
+                min_age = ?,
+                max_age = ?
+            WHERE id = ?
+            """,
+            (
+                '["undergraduate", "graduate"]',
+                "remote",
+                "us_citizen_only",
+                '["US"]',
+                "free",
+                "stipend",
+                18,
+                30,
+                record_id,
+            ),
+        )
+        conn.commit()
+
+    assert main(["--db", db_path, "show", record_id]) == 0
+    out = capsys.readouterr().out
+
+    assert "Education levels:\n  undergraduate, graduate" in out
+    assert "Participation mode:\n  Remote" in out
+    assert "Citizenship req:\n  Us citizen only" in out
+    assert "Eligible countries:\n  US" in out
+    assert "Participation cost:\n  Free" in out
+    assert "Compensation:\n  Stipend" in out
+    assert "Min age:\n  18" in out
+    assert "Max age:\n  30" in out
+    assert "Eligibility evidence:\n  Must be enrolled in college." in out
+    assert "Evidence URL:\n  https://nasa.gov/fellowship" in out
+    assert "REVIEWER DECISION SUPPORT" in out
+
+
+def test_show_record_displays_defaults_and_legacy_records(db_path, capsys):
+    record_id = add_record(db_path, title="Legacy Rover Challenge")
+
+    # Ingested default record where structured fields are None or 'unknown'
+    assert main(["--db", db_path, "show", record_id]) == 0
+    out = capsys.readouterr().out
+
+    assert "Education levels:\n  Not specified" in out
+    assert "Participation mode:\n  Unknown" in out
+    assert "Citizenship req:\n  Unknown" in out
+    assert "Eligible countries:\n  Not specified" in out
+    assert "Participation cost:\n  Unknown" in out
+    assert "Compensation:\n  Unknown" in out
+    assert "Min age:\n  Not specified" in out
+    assert "Max age:\n  Not specified" in out
+
+    # Verify no state was altered
+    record = read_record(db_path, record_id)
+    assert record["review_status"] == "pending_review"
+    assert record["eligibility_status"] == "unconfirmed"

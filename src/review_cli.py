@@ -49,6 +49,44 @@ def list_pending(conn: sqlite3.Connection) -> int:
         print("-" * 60)
     return 0
 
+def format_field_value(key: str, value: object) -> str:
+    import json
+    if key in ("education_levels", "eligible_countries"):
+        if value is None or value == "":
+            return "Not specified"
+        items = value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                if isinstance(parsed, list):
+                    items = parsed
+                else:
+                    items = [value]
+            except Exception:
+                items = [value]
+        if isinstance(items, (list, tuple)):
+            clean_items = [str(x).strip() for x in items if str(x).strip()]
+            return ", ".join(clean_items) if clean_items else "Not specified"
+        return str(value)
+
+    if key in ("min_age", "max_age"):
+        if value is None or value == "":
+            return "Not specified"
+        return str(value)
+
+    if key in ("participation_mode", "citizenship_requirement", "participation_cost", "compensation"):
+        if value is None or value == "":
+            return "Not specified"
+        val_str = str(value).strip()
+        if val_str == "unknown":
+            return "Unknown"
+        return val_str.replace("_", " ").capitalize()
+
+    if value in (None, ""):
+        return "Not provided"
+    return str(value)
+
+
 def show_record(conn: sqlite3.Connection, record_id: str) -> int:
     from datetime import date
     from src.reviewer_support import build_review_summary
@@ -83,7 +121,8 @@ def show_record(conn: sqlite3.Connection, record_id: str) -> int:
     )
     for label, key in fields:
         value = record.get(key)
-        print(f"{label}:\n  {value if value not in (None, '') else 'Not provided'}")
+        formatted = format_field_value(key, value)
+        print(f"{label}:\n  {formatted}")
 
     # Decision Support Section
     opp = row_to_opportunity(record)
