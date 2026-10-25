@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Opportunity Radar | Space & Engineering for Pakistan</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.5rem;
+      line-height: 1.5;
+    }
+    .container { max-width: 850px; margin: 0 auto; }
+    header { margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+    h1 { font-size: 1.8rem; margin: 0 0 0.5rem 0; color: #fff; }
+    p.subtitle { color: var(--muted); margin: 0; }
+    .search-box {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+    }
+    input, select, button {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.6rem 1rem;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    input { flex: 1; min-width: 200px; }
+    button { background: var(--accent); color: #000; font-weight: 600; cursor: pointer; border: none; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .card h2 { margin: 0 0 0.5rem 0; font-size: 1.25rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      font-weight: 700;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+    }
+    .badge-verified_eligible { background: rgba(34, 197, 94, 0.2); color: var(--green); }
+    .badge-unconfirmed { background: rgba(245, 158, 11, 0.2); color: var(--amber); }
+    .evidence-box {
+      background: rgba(0, 0, 0, 0.2);
+      border-left: 3px solid var(--accent);
+      padding: 0.6rem 0.8rem;
+      margin: 0.75rem 0;
+      font-size: 0.88rem;
+    }
+    .meta { font-size: 0.8rem; color: var(--muted); display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; }
+    a.btn-link {
+      display: inline-block;
+      margin-top: 0.75rem;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    a.btn-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Opportunity Radar</h1>
+      <p class="subtitle">Evidence-backed discovery for Pakistani university engineering & space students.</p>
+    </header>
+
+    <form method="get" class="search-box">
+      <input type="text" name="q" placeholder="Search opportunities..." value="{{ q }}">
+      <select name="status">
+        <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All Eligibility</option>
+        <option value="verified_eligible" {% if selected_status == 'verified_eligible' %}selected{% endif %}>Verified Eligible</option>
+        <option value="unconfirmed" {% if selected_status == 'unconfirmed' %}selected{% endif %}>Unconfirmed</option>
+      </select>
+      <button type="submit">Filter</button>
+    </form>
+
+    {% if not opportunities %}
+      <div class="card"><p style="color: var(--muted); margin:0;">No opportunities currently found matching criteria.</p></div>
+    {% endif %}
+
+    {% for opp in opportunities %}
+      <article class="card">
+        <span class="badge badge-{{ opp.eligibility_status }}">{{ opp.eligibility_status.replace('_', ' ') }}</span>
+        <h2>{{ opp.title }}</h2>
+        <p style="margin: 0.25rem 0; color: #cbd5e1;">{{ opp.raw_content }}</p>
+
+        {% if opp.eligibility_evidence %}
+          <div class="evidence-box">
+            <strong>Evidence:</strong> “{{ opp.eligibility_evidence }}”
+            {% if opp.evidence_url %}
+              <br><a href="{{ opp.evidence_url }}" target="_blank" style="color: var(--accent); font-size: 0.8rem;">View Official Rulebook &rarr;</a>
+            {% endif %}
+          </div>
+        {% endif %}
+
+        {% if opp.uncertainty_reason %}
+          <div style="font-size: 0.82rem; color: var(--amber); margin-top: 0.4rem;">
+            <strong>Note:</strong> {{ opp.uncertainty_reason }}
+          </div>
+        {% endif %}
+
+        <div class="meta">
+          <span><strong>Deadline:</strong> {{ opp.deadline or 'TBD' }}</span>
+          <span><strong>Last Verified:</strong> {{ opp.last_verified_at or 'Pending' }}</span>
+        </div>
+
+        <a href="{{ opp.canonical_url }}" target="_blank" class="btn-link">Official Application Portal &rarr;</a>
+      </article>
+    {% endfor %}
+  </div>
+</body>
+</html>
