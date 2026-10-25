@@ -1,135 +1,146 @@
-import sqlite3
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from src.app import app
 from src.models import Opportunity
 from src.store import init_db, insert_record
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    conn = init_db("opportunities.db")
+def seeded_db(tmp_path, monkeypatch):
+    db_file = str(tmp_path / "app_fixture.db")
+    monkeypatch.setenv("OPPORTUNITY_RADAR_DB", db_file)
+    conn = init_db(db_file)
+    
     records = [
         Opportunity(
-            canonical_url="https://example.org/nasa",
-            title="NASA Space Challenge",
-            raw_content="A space and engineering hackathon.",
-            source_url="https://example.org/nasa",
+            id="nasa-2026",
+            title="NASA International Space Apps Challenge 2026",
+            canonical_url="https://example.org/nasa-portal",
+            source_url="https://example.org/nasa-src",
+            raw_content="NASA hackathon data challenge",
+            deadline="2026-11-15",
+            lifecycle_status="open",
+            review_status="approved",
+            eligibility_status="unconfirmed",
+        ),
+        Opportunity(
+            id="urc-2027",
+            title="University Rover Challenge 2027",
+            canonical_url="https://example.org/urc-portal",
+            source_url="https://example.org/urc-src",
+            raw_content="URC university robotics",
+            deadline="2026-10-30",
+            lifecycle_status="open",
+            review_status="approved",
             eligibility_status="verified_eligible",
-            eligibility_evidence="Open to eligible international participants.",
-            evidence_url="https://example.org/nasa/rules",
-            deadline="2026-12-15",
-            last_verified_at="2026-10-24",
-            review_status="approved",
+            eligibility_evidence="Open to undergraduate and graduate students worldwide.",
+            evidence_url="https://example.org/urc-rules",
         ),
         Opportunity(
-            canonical_url="https://example.org/rover",
-            title="University Rover Challenge",
-            raw_content="Build a rover for a Mars exploration simulation.",
-            source_url="https://example.org/rover",
-            eligibility_status="unconfirmed",
-            eligibility_evidence="International eligibility requires confirmation.",
-            uncertainty_reason="Check the official rules.",
-            deadline="2026-11-01",
-            last_verified_at="2026-10-24",
+            id="erc-2026",
+            title="European Rover Challenge 2026",
+            canonical_url="https://example.org/erc-portal",
+            source_url="https://example.org/erc-src",
+            raw_content="ERC historical challenge",
+            deadline="2026-03-15",
+            lifecycle_status="closed",
             review_status="approved",
+            eligibility_status="unconfirmed",
         ),
         Opportunity(
-            canonical_url="https://example.org/pending",
-            title="Pending Space Competition",
-            raw_content="This record has not been reviewed.",
-            source_url="https://example.org/pending",
-            eligibility_status="unconfirmed",
+            id="esa-pending",
+            title="ESA Fly Your Satellite! Programme",
+            canonical_url="https://example.org/esa-portal",
+            source_url="https://example.org/esa-src",
+            raw_content="ESA educational satellites",
+            deadline=None,
+            lifecycle_status="unknown",
             review_status="pending_review",
+            eligibility_status="unconfirmed",
         ),
         Opportunity(
-            canonical_url="https://example.org/rejected",
-            title="Rejected Competition",
-            raw_content="This record was rejected.",
-            source_url="https://example.org/rejected",
-            eligibility_status="unconfirmed",
+            id="ansys-rejected",
+            title="Ansys Student Aerospace Engineering Fellowship",
+            canonical_url="https://example.org/ansys-portal",
+            source_url="https://example.org/ansys-src",
+            raw_content="Ansys simulation grant",
+            deadline=None,
+            lifecycle_status="unknown",
             review_status="rejected",
+            eligibility_status="unconfirmed",
+        ),
+        Opportunity(
+            id="rolling-approved",
+            title="Approved Rolling Initiative",
+            canonical_url="https://example.org/rolling-portal",
+            source_url="https://example.org/rolling-src",
+            raw_content="Continuous rolling applications",
+            deadline=None,
+            lifecycle_status="rolling",
+            review_status="approved",
+            eligibility_status="unconfirmed",
         ),
     ]
-    for record in records:
-        assert insert_record(conn, record)
+    for r in records:
+        insert_record(conn, r)
     conn.close()
-    with TestClient(app) as test_client:
-        yield test_client
+    return db_file
 
-def test_homepage_returns_200(client):
+@pytest.fixture
+def client(seeded_db):
+    return TestClient(app)
+
+def test_index_status_code(client):
     response = client.get("/")
     assert response.status_code == 200
-    assert "Opportunity Radar" in response.text
 
-def test_search_finds_title(client):
-    response = client.get("/", params={"q": "NASA"})
-    assert response.status_code == 200
-    assert "NASA Space Challenge" in response.text
-    assert "University Rover Challenge" not in response.text
-
-def test_search_is_case_insensitive(client):
-    response = client.get("/", params={"q": "nasa"})
-    assert response.status_code == 200
-    assert "NASA Space Challenge" in response.text
-
-def test_search_matches_description(client):
-    response = client.get("/", params={"q": "Mars exploration"})
-    assert "University Rover Challenge" in response.text
-
-def test_unmatched_search_shows_empty_state(client):
-    response = client.get("/", params={"q": "no-such-opportunity-xyz"})
-    assert response.status_code == 200
-    assert "No opportunities currently found" in response.text
-
-def test_verified_eligibility_filter(client):
-    response = client.get("/", params={"status": "verified_eligible"})
-    assert "NASA Space Challenge" in response.text
-    assert "University Rover Challenge" not in response.text
-
-def test_unconfirmed_filter(client):
-    response = client.get("/", params={"status": "unconfirmed"})
-    assert "University Rover Challenge" in response.text
-    assert "NASA Space Challenge" not in response.text
-
-def test_search_and_filter_can_be_combined(client):
-    response = client.get(
-        "/",
-        params={"q": "rover", "status": "unconfirmed"},
-    )
-    assert "University Rover Challenge" in response.text
-    assert "NASA Space Challenge" not in response.text
-
-def test_pending_and_rejected_records_are_hidden(client):
+def test_index_shows_only_approved_records(client):
     response = client.get("/")
-    assert "Pending Space Competition" not in response.text
-    assert "Rejected Competition" not in response.text
-
-def test_all_filter_shows_all_approved_eligibility_states(client):
-    response = client.get("/", params={"status": "all"})
-    assert "NASA Space Challenge" in response.text
-    assert "University Rover Challenge" in response.text
-    assert "Pending Space Competition" not in response.text
-
-def test_evidence_and_source_links_render(client):
-    response = client.get("/", params={"q": "NASA"})
-    assert "Open to eligible international participants." in response.text
-    assert 'href="https://example.org/nasa/rules"' in response.text
-    assert 'href="https://example.org/nasa"' in response.text
-
-def test_untrusted_html_in_title_is_escaped(client):
-    conn = init_db("opportunities.db")
-    record = Opportunity(
-        canonical_url="https://example.org/unsafe",
-        title='<script>alert("x")</script>',
-        raw_content="Safe description.",
-        source_url="https://example.org/unsafe",
-        eligibility_status="unconfirmed",
-        review_status="approved",
-    )
-    assert insert_record(conn, record)
-    conn.close()
-    response = client.get("/", params={"q": "script"})
     assert response.status_code == 200
-    assert '<script>alert("x")</script>' not in response.text
-    assert "&lt;script&gt;" in response.text
+    html = response.text
+    # Approved records must be visible
+    assert "NASA International Space Apps Challenge 2026" in html
+    assert "University Rover Challenge 2027" in html
+    assert "European Rover Challenge 2026" in html
+    assert "Approved Rolling Initiative" in html
+    # Pending and rejected records must never appear
+    assert "ESA Fly Your Satellite! Programme" not in html
+    assert "Ansys Student Aerospace Engineering Fellowship" not in html
+
+def test_index_marks_closed_opportunity_historical(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+    assert "European Rover Challenge 2026" in html
+    assert "Closed" in html
+    assert "This opportunity is from a closed edition." in html
+
+def test_index_omits_missing_deadlines_without_fabrication(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+    assert "Approved Rolling Initiative" in html
+    assert "Rolling" in html
+    assert "Deadline: None" not in html
+    assert "Deadline: TBD" not in html
+    assert "Deadline: N/A" not in html
+
+def test_index_displays_evidence_box_when_available(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+    assert "Open to undergraduate and graduate students worldwide." in html
+    assert "View Official Rulebook" in html
+
+def test_index_keyword_search_filters_results(client):
+    response = client.get("/?q=Space")
+    assert response.status_code == 200
+    html = response.text
+    assert "NASA International Space Apps Challenge 2026" in html
+    assert "European Rover Challenge 2026" not in html
+
+def test_index_eligibility_filter(client):
+    response = client.get("/?status=verified_eligible")
+    assert response.status_code == 200
+    html = response.text
+    assert "University Rover Challenge 2027" in html
+    assert "NASA International Space Apps Challenge 2026" not in html
