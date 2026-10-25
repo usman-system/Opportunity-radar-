@@ -1,0 +1,116 @@
+import pytest
+from src.discovery import RawCandidate
+from src.normalization import ingest_candidates
+from src.store import init_db
+from src.review_cli import main as cli_main
+
+@pytest.fixture
+def isolated_db(tmp_path):
+    db_path = str(tmp_path / "pipeline_test.db")
+    conn = init_db(db_path)
+    yield conn, db_path
+    conn.close()
+
+def make_candidate(url_suffix="1", **overrides) -> RawCandidate:
+    defaults = {
+        "source_id": "nasa_space_apps",
+        "source_url": "https://www.spaceappschallenge.org",
+        "title": f"NASA Challenge {url_suffix}",
+        "canonical_url": f"https://www.spaceappschallenge.org/{url_suffix}",
+        "raw_content": f"Challenge content {url_suffix}",
+        "discovered_at": "2026-10-25T12:00:00Z",
+        "deadline": "2026-10-04",
+        "lifecycle_status": "open",
+        "eligibility_evidence": "Open globally",
+        "evidence_url": f"https://www.spaceappschallenge.org/{url_suffix}",
+        "uncertainty_reason": None,
+    }
+    defaults.update(overrides)
+    return RawCandidate(**defaults)
+
+def test_first_ingestion_inserts_as_pending_review(isolated_db):
+    conn, _ = isolated_db
+    candidate = make_candidate()
+
+    results = ingest_candidates(conn, [candidate])
+    assert len(results) == 1
+    assert results[0].outcome == "inserted"
+
+    cur = conn.cursor()
+    cur.execute("SELECT review_status, eligibility_status, title FROM opportunities WHERE canonical_url = ?", (candidate.canonical_url,))
+    row = cur.fetchone()
+    assert row[0] == "pending_review"
+    assert row[1] == "unconfirmed"
+    assert row[2] == candidate.title
+
+def test_rediscovery_safety_preserves_approved_status_and_fields(isolated_db, monkeypatch):
+    conn, db_path = isolated_db
+    original = make_candidate("persist-test", title="Original Title", deadline="2026-10-04")
+
+    # Ingest candidate
+    results = ingest_candidates(conn, [original])
+    rec_id = results[0].record_id
+    assert rec_id is not None
+
+    # Human review: Approve the record
+    monkeypatch.setattr("builtins.input", lambda prompt="": "APPROVE")
+    assert cli_main(["--db", db_path, "approve", rec_id]) == 0
+
+    # Rediscover with altered title, altered deadline, altered content
+    rediscovered = make_candidate(
+        "persist-test",
+        title="Altered Untrusted Title",
+        deadline="2026-12-31",
+        raw_content="Altered untrusted body",
+    )
+    rediscover_results = ingest_candidates(conn, [rediscovered])
+
+    assert len(rediscover_results) == 1
+    assert rediscover_results[0].outcome == "duplicate"
+
+    # Assert database record was NOT mutated
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT title, deadline, raw_content, review_status FROM opportunities WHERE id = ?",
+        (rec_id,),
+    )
+    row = cur.fetchone()
+    assert row[0] == "Original Title"
+    assert row[1] == "2026-10-04"
+    assert row[2] == "Challenge content persist-test"
+    assert row[3] == "approved"
+
+def test_rediscovery_preserves_rejected_status(isolated_db, monkeypatch):
+    conn, db_path = isolated_db
+    candidate = make_candidate("reject-test")
+
+    results = ingest_candidates(conn, [candidate])
+    rec_id = results[0].record_id
+
+    # Human review: Reject the record
+    monkeypatch.setattr("builtins.input", lambda prompt="": "REJECT")
+    assert cli_main(["--db", db_path, "reject", rec_id]) == 0
+
+    # Rediscover
+    rediscover_results = ingest_candidates(conn, [candidate])
+    assert rediscover_results[0].outcome == "duplicate"
+
+    cur = conn.cursor()
+    cur.execute("SELECT review_status FROM opportunities WHERE id = ?", (rec_id,))
+    assert cur.fetchone()[0] == "rejected"
+
+def test_batch_failure_isolation_and_empty_batch(isolated_db):
+    conn, _ = isolated_db
+
+    # Empty batch
+    assert ingest_candidates(conn, []) == []
+
+    # Batch with 1 invalid candidate and 1 valid candidate
+    invalid_candidate = make_candidate("bad", title="   ")
+    valid_candidate = make_candidate("good")
+
+    results = ingest_candidates(conn, [invalid_candidate, valid_candidate])
+    assert len(results) == 2
+    assert results[0].outcome == "rejected"
+    assert "Title must not be empty" in (results[0].reason or "")
+    assert results[1].outcome == "inserted"
