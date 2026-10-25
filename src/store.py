@@ -1,6 +1,8 @@
 import sqlite3
-from typing import Optional, List
-from src.models import OpportunityRecord
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+from src.models import Opportunity, OpportunityRecord
 
 def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
@@ -25,33 +27,43 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
     conn.commit()
     return conn
 
-def insert_record(conn: sqlite3.Connection, record: OpportunityRecord) -> bool:
-    """Inserts an opportunity. Returns True if inserted, False if canonical_url already exists."""
+def _to_iso(val) -> Optional[str]:
+    if val is None:
+        return None
+    if hasattr(val, "isoformat"):
+        return val.isoformat()
+    return str(val)
+
+def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
     sql = """
         INSERT OR IGNORE INTO opportunities (
-            id, title, source_url, canonical_url, raw_content, 
+            id, title, source_url, canonical_url, raw_content,
             deadline, eligibility_status, eligibility_evidence,
             evidence_url, uncertainty_reason, last_verified_at,
             discovered_at, review_status
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """
-    deadline_str = record.deadline.isoformat() if record.deadline else None
-    last_verified_str = record.last_verified_at.isoformat() if record.last_verified_at else None
+    rec_id = getattr(record, "id", None) or str(uuid.uuid4())
+    deadline_str = _to_iso(getattr(record, "deadline", None))
+    last_verified_str = _to_iso(getattr(record, "last_verified_at", None))
+    
+    disc_at = getattr(record, "discovered_at", None)
+    discovered_str = _to_iso(disc_at) if disc_at else datetime.now(timezone.utc).isoformat()
     
     with conn:
         cursor = conn.execute(sql, (
-            record.id,
+            rec_id,
             record.title,
             record.source_url,
             record.canonical_url,
             record.raw_content,
             deadline_str,
             record.eligibility_status,
-            record.eligibility_evidence,
-            record.evidence_url,
-            record.uncertainty_reason,
+            getattr(record, "eligibility_evidence", None),
+            getattr(record, "evidence_url", None),
+            getattr(record, "uncertainty_reason", None),
             last_verified_str,
-            record.discovered_at.isoformat(),
+            discovered_str,
             record.review_status,
         ))
         return cursor.rowcount > 0
