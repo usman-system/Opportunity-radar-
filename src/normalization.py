@@ -62,6 +62,14 @@ def normalize_candidate(candidate: RawCandidate) -> Opportunity:
         uncertainty_reason=uncertainty_reason,
         review_status="pending_review",
         last_verified_at=None,
+        education_levels=candidate.education_levels,
+        participation_mode=candidate.participation_mode,
+        citizenship_requirement=candidate.citizenship_requirement,
+        eligible_countries=candidate.eligible_countries,
+        participation_cost=candidate.participation_cost,
+        compensation=candidate.compensation,
+        min_age=candidate.min_age,
+        max_age=candidate.max_age,
     )
 
 def ingest_candidates(

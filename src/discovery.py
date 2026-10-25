@@ -27,6 +27,14 @@ class RawCandidate:
     evidence_url: Optional[str] = None
     lifecycle_status: LifecycleStatus = "unknown"
     uncertainty_reason: Optional[str] = None
+    education_levels: Optional[list[str]] = None
+    participation_mode: str = "unknown"
+    citizenship_requirement: str = "unknown"
+    eligible_countries: Optional[list[str]] = None
+    participation_cost: str = "unknown"
+    compensation: str = "unknown"
+    min_age: Optional[int] = None
+    max_age: Optional[int] = None
 
 @dataclass(frozen=True)
 class SourceDefinition:

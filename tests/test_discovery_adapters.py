@@ -26,7 +26,14 @@ def test_nasa_space_apps_adapter_matches_fixture():
         errors = validate_raw_candidate(candidate)
         assert errors == []
 
-    parsed_dicts = [asdict(c) for c in candidates]
+    # Filter out newly added Stage 9.2 transport fields to match legacy expectations
+    parsed_dicts = []
+    for c in candidates:
+        d = asdict(c)
+        for key in ["education_levels", "participation_mode", "citizenship_requirement", 
+                    "eligible_countries", "participation_cost", "compensation", "min_age", "max_age"]:
+            d.pop(key, None)
+        parsed_dicts.append(d)
     assert parsed_dicts == expected_data
 
 def test_urc_adapter_matches_fixture_and_resolves_relative_urls():
@@ -49,7 +56,14 @@ def test_urc_adapter_matches_fixture_and_resolves_relative_urls():
         errors = validate_raw_candidate(candidate)
         assert errors == []
 
-    parsed_dicts = [asdict(c) for c in candidates]
+    # Filter out newly added Stage 9.2 transport fields to match legacy expectations
+    parsed_dicts = []
+    for c in candidates:
+        d = asdict(c)
+        for key in ["education_levels", "participation_mode", "citizenship_requirement", 
+                    "eligible_countries", "participation_cost", "compensation", "min_age", "max_age"]:
+            d.pop(key, None)
+        parsed_dicts.append(d)
     assert parsed_dicts == expected_data
 
 def test_nasa_adapter_malformed_json_raises_discovery_error():

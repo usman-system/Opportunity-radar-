@@ -117,3 +117,45 @@ def test_batch_failure_isolation_and_empty_batch(isolated_db):
     assert results[0].outcome == "rejected"
     assert "Title must not be empty" in (results[0].reason or "")
     assert results[1].outcome == "inserted"
+
+
+def test_ingest_candidates_structured_roundtrip(tmp_path):
+    from src.store import init_db, row_to_opportunity, get_record
+    db_path = str(tmp_path / "test_pipeline_struct.db")
+    conn = init_db(db_path)
+
+    candidate = RawCandidate(
+        source_id="nasa_space_apps",
+        source_url="https://example.com/roundtrip",
+        title="Roundtrip Test",
+        canonical_url="https://example.com/roundtrip",
+        raw_content="Content",
+        discovered_at="2026-10-25T12:00:00Z",
+        education_levels=["high_school"],
+        participation_mode="individual",
+        citizenship_requirement="global",
+        eligible_countries=None,
+        participation_cost="free",
+        compensation="unpaid",
+        min_age=14,
+        max_age=18,
+    )
+
+    results = ingest_candidates(conn, [candidate])
+    assert len(results) == 1
+    assert results[0].outcome == "inserted"
+
+    row = get_record(conn, results[0].record_id)
+    assert row is not None
+    loaded_opp = row_to_opportunity(dict(row))
+    assert loaded_opp.education_levels == ["high_school"]
+    assert loaded_opp.participation_mode == "individual"
+    assert loaded_opp.citizenship_requirement == "global"
+    assert loaded_opp.eligible_countries is None
+    assert loaded_opp.participation_cost == "free"
+    assert loaded_opp.compensation == "unpaid"
+    assert loaded_opp.min_age == 14
+    assert loaded_opp.max_age == 18
+    assert loaded_opp.eligibility_status == "unconfirmed"
+    assert loaded_opp.review_status == "pending_review"
+    conn.close()

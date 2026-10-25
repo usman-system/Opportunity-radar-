@@ -57,3 +57,56 @@ def test_normalization_missing_evidence_is_unconfirmed():
     assert opp.eligibility_status == "unconfirmed"
     assert opp.eligibility_evidence is None
     assert opp.evidence_url is None
+
+
+def test_normalize_candidate_defaults_structured_eligibility():
+    candidate = RawCandidate(
+        source_id="nasa_space_apps",
+        source_url="https://example.com/item",
+        title="Test Default Fields",
+        canonical_url="https://example.com/item",
+        raw_content="Content",
+        discovered_at="2026-10-25T12:00:00Z",
+    )
+    opp = normalize_candidate(candidate)
+    assert opp.education_levels is None
+    assert opp.participation_mode == "unknown"
+    assert opp.citizenship_requirement == "unknown"
+    assert opp.eligible_countries is None
+    assert opp.participation_cost == "unknown"
+    assert opp.compensation == "unknown"
+    assert opp.min_age is None
+    assert opp.max_age is None
+    assert opp.eligibility_status == "unconfirmed"
+    assert opp.review_status == "pending_review"
+
+
+def test_normalize_candidate_forwards_structured_fields():
+    candidate = RawCandidate(
+        source_id="nasa_space_apps",
+        source_url="https://example.com/item",
+        title="Test Explicit Fields",
+        canonical_url="https://example.com/item",
+        raw_content="Content",
+        discovered_at="2026-10-25T12:00:00Z",
+        education_levels=["undergraduate", "graduate"],
+        participation_mode="team",
+        citizenship_requirement="restricted_countries",
+        eligible_countries=["US", "CA"],
+        participation_cost="free",
+        compensation="paid_stipend",
+        min_age=18,
+        max_age=30,
+    )
+    opp = normalize_candidate(candidate)
+    assert opp.education_levels == ["undergraduate", "graduate"]
+    assert opp.participation_mode == "team"
+    assert opp.citizenship_requirement == "restricted_countries"
+    assert opp.eligible_countries == ["US", "CA"]
+    assert opp.participation_cost == "free"
+    assert opp.compensation == "paid_stipend"
+    assert opp.min_age == 18
+    assert opp.max_age == 30
+    # Invariant: structured metadata presence must NOT infer verified eligibility
+    assert opp.eligibility_status == "unconfirmed"
+    assert opp.review_status == "pending_review"
