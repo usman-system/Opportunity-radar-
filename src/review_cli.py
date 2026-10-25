@@ -29,6 +29,7 @@ def _record_to_opportunity(record: dict) -> Opportunity:
         last_verified_at=record.get("last_verified_at"),
         discovered_at=record.get("discovered_at"),
         review_status=record["review_status"],
+        lifecycle_status=record.get("lifecycle_status", "unknown"),
     )
 
 def list_pending(conn: sqlite3.Connection) -> int:
@@ -40,6 +41,7 @@ def list_pending(conn: sqlite3.Connection) -> int:
     for record in records:
         print(f"ID:          {record['id']}")
         print(f"Title:       {record['title']}")
+        print(f"Lifecycle:   {record.get('lifecycle_status', 'unknown')}")
         print(f"Deadline:    {record.get('deadline') or 'Unknown'}")
         print(f"Eligibility: {record['eligibility_status']}")
         print(f"Discovered:  {record.get('discovered_at') or 'Unknown'}")
@@ -69,8 +71,6 @@ def show_record(conn: sqlite3.Connection, record_id: str) -> int:
     )
     for label, key in fields:
         value = record.get(key)
-        if key == "lifecycle_status":
-            value = "Not stored in current database schema"
         print(f"{label}:\n  {value if value not in (None, '') else 'Not provided'}")
     return 0
 

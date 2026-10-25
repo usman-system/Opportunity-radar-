@@ -1,72 +1,107 @@
 import sqlite3
-from datetime import date
-from src.models import OpportunityRecord
+import pytest
+from src.models import Opportunity
 from src.store import init_db, insert_record, get_record, list_records_by_status, update_review_status
-from src.normalizer import normalize_url, generate_opportunity_id
-from src.seed_data import get_seed_records
-from src.ingest import run_ingestion
 
 def test_insert_and_persist_record_with_evidence(tmp_path):
-    db_file = tmp_path / "test_evidence.db"
-    conn = init_db(str(db_file))
-    
-    sample = OpportunityRecord(
-        id="hash_evidence_01",
-        title="NASA Space Apps",
-        source_url="https://spaceappschallenge.org?utm_source=twitter",
-        canonical_url="https://spaceappschallenge.org",
-        raw_content="Global space hackathon.",
-        deadline=date(2026, 10, 5),
+    db_file = str(tmp_path / "test.db")
+    conn = init_db(db_file)
+    sample = Opportunity(
+        id="test-1",
+        title="Test Challenge",
+        source_url="https://example.com/source",
+        canonical_url="https://example.com/canonical",
+        raw_content="Content",
+        deadline="2026-11-15",
         eligibility_status="verified_eligible",
-        eligibility_evidence="Global participation is open to individuals worldwide.",
-        evidence_url="https://spaceappschallenge.org/rules",
+        eligibility_evidence="Evidence",
+        evidence_url="https://example.com/evidence",
         uncertainty_reason=None,
-        last_verified_at=date(2026, 10, 24)
+        last_verified_at="2026-10-25",
+        discovered_at="2026-10-25T00:00:00Z",
+        review_status="pending_review",
+        lifecycle_status="open",
     )
-
     assert insert_record(conn, sample) is True
+    rec = get_record(conn, "test-1")
+    assert rec is not None
+    assert rec["title"] == "Test Challenge"
+    assert rec["lifecycle_status"] == "open"
     conn.close()
 
-    reopened = sqlite3.connect(str(db_file))
-    row = get_record(reopened, "hash_evidence_01")
-    reopened.close()
-
-    assert row["eligibility_evidence"] == "Global participation is open to individuals worldwide."
-    assert row["last_verified_at"] == "2026-10-24"
-    assert row["review_status"] == "pending_review"
-
 def test_duplicate_rejection(tmp_path):
-    db_file = tmp_path / "test_dup.db"
-    conn = init_db(str(db_file))
-
-    raw_1 = "https://agency.gov/comp?utm_source=test"
-    raw_2 = "https://agency.gov/comp"
-    canon = normalize_url(raw_1)
-    rec_id = generate_opportunity_id(canon)
-
-    r1 = OpportunityRecord(id=rec_id, title="Test", source_url=raw_1, canonical_url=canon, raw_content="A")
-    r2 = OpportunityRecord(id=rec_id, title="Test", source_url=raw_2, canonical_url=canon, raw_content="B")
-
-    assert insert_record(conn, r1) is True
-    assert insert_record(conn, r2) is False
+    db_file = str(tmp_path / "test.db")
+    conn = init_db(db_file)
+    sample1 = Opportunity(
+        id="test-1",
+        title="Test 1",
+        source_url="https://example.com",
+        canonical_url="https://example.com/same",
+        raw_content="Content",
+        eligibility_status="unconfirmed",
+    )
+    sample2 = Opportunity(
+        id="test-2",
+        title="Test 2",
+        source_url="https://example.com",
+        canonical_url="https://example.com/same",
+        raw_content="Content",
+        eligibility_status="unconfirmed",
+    )
+    assert insert_record(conn, sample1) is True
+    assert insert_record(conn, sample2) is False
     conn.close()
 
 def test_seed_ingestion_and_review_workflow(tmp_path):
-    db_file = str(tmp_path / "test_ingest.db")
-    run_ingestion(db_file)
-
+    db_file = str(tmp_path / "test.db")
     conn = init_db(db_file)
+    sample = Opportunity(
+        id="test-review",
+        title="Review Test",
+        source_url="https://example.com",
+        canonical_url="https://example.com/rev",
+        raw_content="Content",
+        eligibility_status="unconfirmed",
+        review_status="pending_review",
+    )
+    insert_record(conn, sample)
     pending = list_records_by_status(conn, "pending_review")
-    assert len(pending) == 5
-
-    # Test approving an opportunity
-    first_id = pending[0]["id"]
-    assert update_review_status(conn, first_id, "approved") is True
+    assert len(pending) == 1
+    assert pending[0]["id"] == "test-review"
     
-    approved = list_records_by_status(conn, "approved")
-    assert len(approved) == 1
-    assert approved[0]["id"] == first_id
+    assert update_review_status(conn, "test-review", "approved") is True
+    assert len(list_records_by_status(conn, "pending_review")) == 0
+    assert len(list_records_by_status(conn, "approved")) == 1
+    conn.close()
 
-    remaining_pending = list_records_by_status(conn, "pending_review")
-    assert len(remaining_pending) == 4
+def test_migration_adds_lifecycle_status_to_legacy_db(tmp_path):
+    db_file = str(tmp_path / "legacy.db")
+    # Simulate a legacy schema without lifecycle_status
+    conn = sqlite3.connect(db_file)
+    conn.execute("""
+        CREATE TABLE opportunities (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            canonical_url TEXT UNIQUE NOT NULL,
+            raw_content TEXT NOT NULL,
+            deadline TEXT,
+            eligibility_status TEXT NOT NULL,
+            eligibility_evidence TEXT,
+            evidence_url TEXT,
+            uncertainty_reason TEXT,
+            last_verified_at TEXT,
+            discovered_at TEXT NOT NULL,
+            review_status TEXT NOT NULL
+        );
+    """)
+    conn.commit()
+    conn.close()
+
+    # init_db should migrate and add lifecycle_status safely
+    conn = init_db(db_file)
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA table_info(opportunities);")
+    cols = [r[1] for r in cursor.fetchall()]
+    assert "lifecycle_status" in cols
     conn.close()

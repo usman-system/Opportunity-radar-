@@ -21,9 +21,15 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
             uncertainty_reason TEXT,
             last_verified_at TEXT,
             discovered_at TEXT NOT NULL,
-            review_status TEXT NOT NULL
+            review_status TEXT NOT NULL,
+            lifecycle_status TEXT NOT NULL DEFAULT 'unknown'
         );
     """)
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA table_info(opportunities);")
+    columns = [row[1] for row in cursor.fetchall()]
+    if "lifecycle_status" not in columns:
+        cursor.execute("ALTER TABLE opportunities ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'unknown';")
     conn.commit()
     return conn
 
@@ -40,16 +46,16 @@ def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
             id, title, source_url, canonical_url, raw_content,
             deadline, eligibility_status, eligibility_evidence,
             evidence_url, uncertainty_reason, last_verified_at,
-            discovered_at, review_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            discovered_at, review_status, lifecycle_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """
     rec_id = getattr(record, "id", None) or str(uuid.uuid4())
     deadline_str = _to_iso(getattr(record, "deadline", None))
     last_verified_str = _to_iso(getattr(record, "last_verified_at", None))
-    
     disc_at = getattr(record, "discovered_at", None)
     discovered_str = _to_iso(disc_at) if disc_at else datetime.now(timezone.utc).isoformat()
-    
+    lifecycle = getattr(record, "lifecycle_status", "unknown") or "unknown"
+
     with conn:
         cursor = conn.execute(sql, (
             rec_id,
@@ -65,6 +71,7 @@ def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
             last_verified_str,
             discovered_str,
             record.review_status,
+            lifecycle,
         ))
         return cursor.rowcount > 0
 
