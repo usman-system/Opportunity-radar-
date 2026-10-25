@@ -99,3 +99,22 @@ python -m src.review_cli show <record_id>
 
 ### Verification
 - Full test suite passed: 99 passed in 1.12s.
+
+## Stage 9.2: Structured Eligibility Transport, Ingestion & Reviewer Presentation
+
+### Changes Implemented
+- **Transport & Storage (`src/store.py`, `src/models.py`)**:
+  - Maintained structured eligibility fields across SQLite persistence and `row_to_opportunity()` round-trips.
+  - Verified backward compatibility for legacy records with unpopulated eligibility metadata.
+- **Adapter Ingestion (`src/discovery/`)**:
+  - Validated default ingestion behaviors across active adapters with duplicate preservation intact.
+- **Reviewer CLI Presentation (`src/review_cli.py`)**:
+  - Implemented `format_field_value()` helper in `src/review_cli.py` to format eligibility fields cleanly for human reviewers.
+  - Deserialized list fields (`education_levels`, `eligible_countries`) into readable comma-separated text without brackets or quotes; unpopulated/empty values format as `Not specified`.
+  - Mapped enum strings (e.g., `unknown` -> `Unknown`) and numeric ages without modifying underlying database records.
+- **Test Coverage (`tests/test_review_cli.py`)**:
+  - Added unit tests covering formatted outputs, fallback handling for legacy records, and non-mutation invariants.
+
+### Verification
+- Full test suite passed: 105 passed in 1.10s.
+- Working tree clean with zero regressions.
