@@ -38,8 +38,17 @@ def test_verified_eligibility_with_evidence_passes_checks():
         eligibility_status="verified_eligible",
         eligibility_evidence="Open to eligible international students.",
         evidence_url="https://example.org/rules",
+        uncertainty_reason="Current application lifecycle has not yet been verified.",
     )
     assert record.validate_for_approval() == []
+
+def test_unknown_lifecycle_without_uncertainty_reason_blocks_approval():
+    record = make_opportunity(
+        lifecycle_status="unknown",
+        uncertainty_reason=None,
+    )
+    blockers = record.validate_for_approval()
+    assert any("lifecycle status 'unknown'" in b.lower() and "uncertainty reason" in b.lower() for b in blockers)
 
 def test_unconfirmed_record_can_pass_without_eligibility_evidence():
     record = make_opportunity(

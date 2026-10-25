@@ -1,8 +1,11 @@
+from datetime import date, timedelta
 import pytest
 from src.discovery import RawCandidate
 from src.normalization import ingest_candidates
 from src.store import init_db
 from src.review_cli import main as cli_main
+
+FUTURE_DEADLINE = (date.today() + timedelta(days=30)).isoformat()
 
 @pytest.fixture
 def isolated_db(tmp_path):
@@ -19,7 +22,7 @@ def make_candidate(url_suffix="1", **overrides) -> RawCandidate:
         "canonical_url": f"https://www.spaceappschallenge.org/{url_suffix}",
         "raw_content": f"Challenge content {url_suffix}",
         "discovered_at": "2026-10-25T12:00:00Z",
-        "deadline": "2026-10-04",
+        "deadline": FUTURE_DEADLINE,
         "lifecycle_status": "open",
         "eligibility_evidence": "Open globally",
         "evidence_url": f"https://www.spaceappschallenge.org/{url_suffix}",
@@ -45,7 +48,7 @@ def test_first_ingestion_inserts_as_pending_review(isolated_db):
 
 def test_rediscovery_safety_preserves_approved_status_and_fields(isolated_db, monkeypatch):
     conn, db_path = isolated_db
-    original = make_candidate("persist-test", title="Original Title", deadline="2026-10-04")
+    original = make_candidate("persist-test", title="Original Title", deadline=FUTURE_DEADLINE)
 
     # Ingest candidate
     results = ingest_candidates(conn, [original])
@@ -60,7 +63,7 @@ def test_rediscovery_safety_preserves_approved_status_and_fields(isolated_db, mo
     rediscovered = make_candidate(
         "persist-test",
         title="Altered Untrusted Title",
-        deadline="2026-12-31",
+        deadline=(date.today() + timedelta(days=60)).isoformat(),
         raw_content="Altered untrusted body",
     )
     rediscover_results = ingest_candidates(conn, [rediscovered])
@@ -76,7 +79,7 @@ def test_rediscovery_safety_preserves_approved_status_and_fields(isolated_db, mo
     )
     row = cur.fetchone()
     assert row[0] == "Original Title"
-    assert row[1] == "2026-10-04"
+    assert row[1] == FUTURE_DEADLINE
     assert row[2] == "Challenge content persist-test"
     assert row[3] == "approved"
 
