@@ -1,0 +1,22 @@
+{
+  "events": [
+    {
+      "title": "NASA International Space Apps Challenge 2026",
+      "slug": "2026-challenge",
+      "url": "https://www.spaceappschallenge.org/2026",
+      "summary": "The global hackathon engaging coders, scientists, and designers worldwide.",
+      "event_dates": {
+        "submission_deadline": "2026-10-04"
+      },
+      "eligibility": "Open to all participants globally, subject to sanctioned country rules."
+    },
+    {
+      "title": "NASA Space Apps Mini Challenge: Earth Observation",
+      "slug": "earth-observation-mini",
+      "url": "https://www.spaceappschallenge.org/challenges/earth-observation",
+      "summary": "Special student division challenge focusing on Earth satellite datasets.",
+      "event_dates": null,
+      "eligibility": null
+    }
+  ]
+}

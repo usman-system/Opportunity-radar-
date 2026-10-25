@@ -1,0 +1,28 @@
+[
+  {
+    "source_id": "university_rover_challenge",
+    "source_url": "https://urc.marssociety.org",
+    "title": "University Rover Challenge 2026",
+    "canonical_url": "https://urc.marssociety.org/competition-rules-2026",
+    "raw_content": "The world premier robotics competition for college students hosted at MDRS.",
+    "discovered_at": "2026-10-25T12:00:00Z",
+    "deadline": "2026-11-01",
+    "eligibility_evidence": "Open to registered collegiate student engineering teams.",
+    "evidence_url": "https://urc.marssociety.org/competition-rules-2026",
+    "lifecycle_status": "open",
+    "uncertainty_reason": null
+  },
+  {
+    "source_id": "university_rover_challenge",
+    "source_url": "https://urc.marssociety.org",
+    "title": "URC Student Robotics Seminar",
+    "canonical_url": "https://urc.marssociety.org/rover-design-seminar",
+    "raw_content": "Technical preparation webinar for Mars rover system architectures.",
+    "discovered_at": "2026-10-25T12:00:00Z",
+    "deadline": null,
+    "eligibility_evidence": null,
+    "evidence_url": null,
+    "lifecycle_status": "unknown",
+    "uncertainty_reason": "No explicit deadline or eligibility details provided in source announcement."
+  }
+]

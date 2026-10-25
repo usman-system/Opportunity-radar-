@@ -1,0 +1,28 @@
+[
+  {
+    "source_id": "nasa_space_apps",
+    "source_url": "https://www.spaceappschallenge.org",
+    "title": "NASA International Space Apps Challenge 2026",
+    "canonical_url": "https://www.spaceappschallenge.org/2026",
+    "raw_content": "The global hackathon engaging coders, scientists, and designers worldwide.",
+    "discovered_at": "2026-10-25T12:00:00Z",
+    "deadline": "2026-10-04",
+    "eligibility_evidence": "Open to all participants globally, subject to sanctioned country rules.",
+    "evidence_url": "https://www.spaceappschallenge.org/2026",
+    "lifecycle_status": "open",
+    "uncertainty_reason": null
+  },
+  {
+    "source_id": "nasa_space_apps",
+    "source_url": "https://www.spaceappschallenge.org",
+    "title": "NASA Space Apps Mini Challenge: Earth Observation",
+    "canonical_url": "https://www.spaceappschallenge.org/challenges/earth-observation",
+    "raw_content": "Special student division challenge focusing on Earth satellite datasets.",
+    "discovered_at": "2026-10-25T12:00:00Z",
+    "deadline": null,
+    "eligibility_evidence": null,
+    "evidence_url": null,
+    "lifecycle_status": "unknown",
+    "uncertainty_reason": "No explicit deadline or eligibility guidelines provided in source response."
+  }
+]
