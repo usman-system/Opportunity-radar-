@@ -120,7 +120,17 @@
       </div>
       {% endif %}
 
-      <div class="meta">
+              <div class="eligibility-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.4rem 0.8rem; background: rgba(15, 23, 42, 0.4); padding: 0.75rem; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 0.8rem; font-size: 0.82rem;">
+            <div><strong>Education:</strong> {{ 'education_levels'|format_field(opp.education_levels) }}</div>
+            <div><strong>Mode:</strong> {{ 'participation_mode'|format_field(opp.participation_mode) }}</div>
+            <div><strong>Citizenship:</strong> {{ 'citizenship_requirement'|format_field(opp.citizenship_requirement) }}</div>
+            <div><strong>Eligible Countries:</strong> {{ 'eligible_countries'|format_field(opp.eligible_countries) }}</div>
+            <div><strong>Cost:</strong> {{ 'participation_cost'|format_field(opp.participation_cost) }}</div>
+            <div><strong>Compensation:</strong> {{ 'compensation'|format_field(opp.compensation) }}</div>
+            <div><strong>Min Age:</strong> {{ 'min_age'|format_field(opp.min_age) }}</div>
+            <div><strong>Max Age:</strong> {{ 'max_age'|format_field(opp.max_age) }}</div>
+        </div>
+        <div class="meta">
         {% if opp.deadline %}
           <span><strong>Deadline:</strong> <time datetime="{{ opp.deadline }}">{{ opp.deadline }}</time></span>
         {% endif %}

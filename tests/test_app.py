@@ -144,3 +144,137 @@ def test_index_eligibility_filter(client):
     html = response.text
     assert "University Rover Challenge 2027" in html
     assert "NASA International Space Apps Challenge 2026" not in html
+
+import sqlite3
+
+
+def test_public_presentation_all_eight_fields_rendered(client, seeded_db):
+    """Ensure all eight eligibility metadata fields render correctly when populated."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            education_levels, participation_mode, citizenship_requirement, eligible_countries,
+            participation_cost, compensation, min_age, max_age
+        ) VALUES (
+            'opp-pop-1', 'Populated Challenge', 'Content', 'https://example.com/pop', 'https://example.com/pop-src', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '["undergraduate", "graduate"]', 'individual', 'restricted_countries', '["US", "CA"]',
+            'free', 'paid_stipend', 18, 30
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+
+    assert "Populated Challenge" in html
+    assert "Undergraduate, Graduate" in html
+    assert "Individual" in html
+    assert "Restricted Countries" in html
+    assert "US, CA" in html
+    assert "Free" in html
+    assert "Paid Stipend" in html
+    assert "18" in html
+    assert "30" in html
+    assert '["undergraduate"' not in html
+    assert '["US"' not in html
+
+
+def test_public_presentation_fallbacks_and_missing_values(client, seeded_db):
+    """Ensure missing values render as 'Not specified' and 'unknown' renders as 'Unknown'."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            education_levels, participation_mode, citizenship_requirement, eligible_countries,
+            participation_cost, compensation, min_age, max_age
+        ) VALUES (
+            'opp-empty-1', 'Empty Challenge', 'Content', 'https://example.com/empty', 'https://example.com/empty-src', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            NULL, 'unknown', 'unknown', NULL, 'unknown', 'unknown', NULL, NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+
+    assert "Empty Challenge" in html
+    assert "Not specified" in html
+    assert "Unknown" in html
+    assert "Open to all countries" not in html
+    assert "Unrestricted" not in html
+
+
+def test_public_presentation_malformed_json_resilience(client, seeded_db):
+    """Ensure malformed JSON strings in list columns fail safely without an HTTP 500."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            education_levels, eligible_countries
+        ) VALUES (
+            'opp-malformed-1', 'Malformed Challenge', 'Content', 'https://example.com/malformed', 'https://example.com/malformed-src', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '{bad json}', '{corrupt country}'
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.text
+    assert "Malformed Challenge" in html
+    assert "Not specified" in html
+
+
+def test_public_presentation_strictly_approved_only(client, seeded_db):
+    """Ensure non-approved records (pending_review, rejected) are never exposed via cards or query params."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "ESA Fly Your Satellite! Programme" not in resp.text
+    assert "Ansys Student Aerospace Engineering Fellowship" not in resp.text
+
+    resp_q = client.get("/?q=Satellite")
+    assert resp_q.status_code == 200
+    assert "ESA Fly Your Satellite! Programme" not in resp_q.text
+
+    resp_s = client.get("/?status=unconfirmed")
+    assert resp_s.status_code == 200
+    assert "ESA Fly Your Satellite! Programme" not in resp_s.text
+    assert "Ansys Student Aerospace Engineering Fellowship" not in resp_s.text
+
+
+def test_public_presentation_preserves_database_immutability(client, seeded_db):
+    """Verify that public route rendering is strictly read-only and never mutates rows."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            education_levels, participation_mode
+        ) VALUES (
+            'opp-immut-1', 'Immutable Opp', 'Content', 'https://example.com/immut', 'https://example.com/immut-src', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '["undergraduate"]', 'unknown'
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    response = client.get("/")
+    assert response.status_code == 200
+
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("SELECT education_levels, participation_mode FROM opportunities WHERE id = 'opp-immut-1'")
+    row = cursor.fetchone()
+    conn.close()
+
+    assert row[0] == '["undergraduate"]'
+    assert row[1] == 'unknown'
