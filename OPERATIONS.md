@@ -78,3 +78,24 @@ The decision-support layer unifies model approval validation, freshness findings
 To inspect a record with full provenance, evidence, and decision support:
 ```bash
 python -m src.review_cli show <record_id>
+
+## Stage 9.1: Structured Eligibility Metadata
+
+### Changes Implemented
+- **Schema & Persistence (`src/store.py`)**:
+  - Implemented idempotent database schema migration via `PRAGMA table_info(opportunities)` checks for missing columns.
+  - Added new columns: `education_levels` (TEXT / JSON), `participation_mode` (TEXT, default `'unknown'`), `citizenship_requirement` (TEXT, default `'unknown'`), `eligible_countries` (TEXT / JSON), `participation_cost` (TEXT, default `'unknown'`), `compensation` (TEXT, default `'unknown'`), `min_age` (INTEGER), and `max_age` (INTEGER).
+  - Maintained backward compatibility via non-destructive defaults; legacy records preserve their review statuses, lifecycle states, and deadlines without automated eligibility inference.
+  - Added `row_to_opportunity()` helper with JSON list deserialization for round-trip record loading.
+- **Data Model & Policy (`src/models.py`)**:
+  - Added structured eligibility fields to `Opportunity`.
+  - Added `validate_structured_eligibility()` to enforce controlled vocabularies (`education_levels`, `participation_mode`, `citizenship_requirement`, `participation_cost`, `compensation`), non-negative age limits, and age range sanity (`min_age <= max_age`).
+  - Required non-empty `eligible_countries` when `citizenship_requirement == 'restricted_countries'`.
+  - Maintained `validate_for_approval()` contract and backward-compatibility aliases (`OpportunityRecord = Opportunity`, `_is_http_url`).
+- **CLI & Review Tools (`src/review_cli.py`)**:
+  - Updated `show_record` to format and display all structured eligibility fields alongside existing metadata.
+- **Test Coverage (`tests/test_structured_eligibility.py`)**:
+  - Added test suite covering fresh database initialization, legacy schema migration, idempotent re-runs, JSON round-trip serialization, and validation constraint enforcement.
+
+### Verification
+- Full test suite passed: 99 passed in 1.12s.

@@ -1,8 +1,9 @@
+import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
-from typing import List, Optional
-from src.models import Opportunity, OpportunityRecord
+from datetime import datetime, timezone, date
+from typing import Optional, List, Dict, Any, Union
+from src.models import Opportunity
 
 def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
@@ -22,32 +23,99 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
             last_verified_at TEXT,
             discovered_at TEXT NOT NULL,
             review_status TEXT NOT NULL,
-            lifecycle_status TEXT NOT NULL DEFAULT 'unknown'
+            lifecycle_status TEXT NOT NULL DEFAULT 'unknown',
+            education_levels TEXT,
+            participation_mode TEXT NOT NULL DEFAULT 'unknown',
+            citizenship_requirement TEXT NOT NULL DEFAULT 'unknown',
+            eligible_countries TEXT,
+            participation_cost TEXT NOT NULL DEFAULT 'unknown',
+            compensation TEXT NOT NULL DEFAULT 'unknown',
+            min_age INTEGER,
+            max_age INTEGER
         );
     """)
+
     cursor = conn.cursor()
     cursor.execute("PRAGMA table_info(opportunities);")
     columns = [row[1] for row in cursor.fetchall()]
-    if "lifecycle_status" not in columns:
-        cursor.execute("ALTER TABLE opportunities ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'unknown';")
+
+    migrations = [
+        ("lifecycle_status", "ALTER TABLE opportunities ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'unknown';"),
+        ("education_levels", "ALTER TABLE opportunities ADD COLUMN education_levels TEXT;"),
+        ("participation_mode", "ALTER TABLE opportunities ADD COLUMN participation_mode TEXT NOT NULL DEFAULT 'unknown';"),
+        ("citizenship_requirement", "ALTER TABLE opportunities ADD COLUMN citizenship_requirement TEXT NOT NULL DEFAULT 'unknown';"),
+        ("eligible_countries", "ALTER TABLE opportunities ADD COLUMN eligible_countries TEXT;"),
+        ("participation_cost", "ALTER TABLE opportunities ADD COLUMN participation_cost TEXT NOT NULL DEFAULT 'unknown';"),
+        ("compensation", "ALTER TABLE opportunities ADD COLUMN compensation TEXT NOT NULL DEFAULT 'unknown';"),
+        ("min_age", "ALTER TABLE opportunities ADD COLUMN min_age INTEGER;"),
+        ("max_age", "ALTER TABLE opportunities ADD COLUMN max_age INTEGER;"),
+    ]
+
+    for col, stmt in migrations:
+        if col not in columns:
+            cursor.execute(stmt)
+
     conn.commit()
     return conn
 
-def _to_iso(val) -> Optional[str]:
+def _to_iso(val: Any) -> Optional[str]:
     if val is None:
         return None
     if hasattr(val, "isoformat"):
         return val.isoformat()
     return str(val)
 
+def _dump_json_list(val: Optional[List[str]]) -> Optional[str]:
+    if val is None:
+        return None
+    return json.dumps(val)
+
+def _load_json_list(val: Optional[str]) -> Optional[List[str]]:
+    if not val:
+        return None
+    try:
+        parsed = json.loads(val)
+        return parsed if isinstance(parsed, list) else None
+    except Exception:
+        return None
+
+def row_to_opportunity(row: Dict[str, Any]) -> Opportunity:
+    return Opportunity(
+        canonical_url=row["canonical_url"],
+        title=row["title"],
+        raw_content=row["raw_content"],
+        source_url=row["source_url"],
+        eligibility_status=row["eligibility_status"],
+        eligibility_evidence=row["eligibility_evidence"],
+        evidence_url=row["evidence_url"],
+        uncertainty_reason=row["uncertainty_reason"],
+        deadline=row["deadline"],
+        last_verified_at=row["last_verified_at"],
+        review_status=row["review_status"],
+        lifecycle_status=row.get("lifecycle_status") or "unknown",
+        id=row["id"],
+        discovered_at=row["discovered_at"],
+        education_levels=_load_json_list(row.get("education_levels")),
+        participation_mode=row.get("participation_mode") or "unknown",
+        citizenship_requirement=row.get("citizenship_requirement") or "unknown",
+        eligible_countries=_load_json_list(row.get("eligible_countries")),
+        participation_cost=row.get("participation_cost") or "unknown",
+        compensation=row.get("compensation") or "unknown",
+        min_age=row.get("min_age"),
+        max_age=row.get("max_age"),
+    )
+
 def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
     sql = """
-        INSERT OR IGNORE INTO opportunities (
+        INSERT INTO opportunities (
             id, title, source_url, canonical_url, raw_content,
             deadline, eligibility_status, eligibility_evidence,
             evidence_url, uncertainty_reason, last_verified_at,
-            discovered_at, review_status, lifecycle_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            discovered_at, review_status, lifecycle_status,
+            education_levels, participation_mode, citizenship_requirement,
+            eligible_countries, participation_cost, compensation,
+            min_age, max_age
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """
     rec_id = getattr(record, "id", None) or str(uuid.uuid4())
     deadline_str = _to_iso(getattr(record, "deadline", None))
@@ -56,42 +124,66 @@ def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
     discovered_str = _to_iso(disc_at) if disc_at else datetime.now(timezone.utc).isoformat()
     lifecycle = getattr(record, "lifecycle_status", "unknown") or "unknown"
 
-    with conn:
-        cursor = conn.execute(sql, (
-            rec_id,
-            record.title,
-            record.source_url,
-            record.canonical_url,
-            record.raw_content,
-            deadline_str,
-            record.eligibility_status,
-            getattr(record, "eligibility_evidence", None),
-            getattr(record, "evidence_url", None),
-            getattr(record, "uncertainty_reason", None),
-            last_verified_str,
-            discovered_str,
-            record.review_status,
-            lifecycle,
-        ))
-        return cursor.rowcount > 0
+    edu_levels_json = _dump_json_list(getattr(record, "education_levels", None))
+    part_mode = getattr(record, "participation_mode", "unknown") or "unknown"
+    cit_req = getattr(record, "citizenship_requirement", "unknown") or "unknown"
+    countries_json = _dump_json_list(getattr(record, "eligible_countries", None))
+    part_cost = getattr(record, "participation_cost", "unknown") or "unknown"
+    comp = getattr(record, "compensation", "unknown") or "unknown"
+    min_age_val = getattr(record, "min_age", None)
+    max_age_val = getattr(record, "max_age", None)
 
-def get_record(conn: sqlite3.Connection, record_id: str) -> Optional[dict]:
+    try:
+        with conn:
+            cursor = conn.execute(sql, (
+                rec_id,
+                getattr(record, "title"),
+                getattr(record, "source_url"),
+                getattr(record, "canonical_url"),
+                getattr(record, "raw_content"),
+                deadline_str,
+                getattr(record, "eligibility_status"),
+                getattr(record, "eligibility_evidence", None),
+                getattr(record, "evidence_url", None),
+                getattr(record, "uncertainty_reason", None),
+                last_verified_str,
+                discovered_str,
+                getattr(record, "review_status"),
+                lifecycle,
+                edu_levels_json,
+                part_mode,
+                cit_req,
+                countries_json,
+                part_cost,
+                comp,
+                min_age_val,
+                max_age_val,
+            ))
+            return cursor.rowcount > 0
+    except sqlite3.IntegrityError:
+        return False
+
+def get_record(conn: sqlite3.Connection, record_id: str) -> Optional[Dict[str, Any]]:
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM opportunities WHERE id = ?", (record_id,))
     row = cursor.fetchone()
     return dict(row) if row else None
 
-def list_records_by_status(conn: sqlite3.Connection, status: str) -> List[dict]:
+def list_records_by_status(conn: sqlite3.Connection, status: str) -> List[Dict[str, Any]]:
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM opportunities WHERE review_status = ? ORDER BY discovered_at DESC", (status,))
     return [dict(row) for row in cursor.fetchall()]
 
-def update_review_status(conn: sqlite3.Connection, record_id: str, new_status: str) -> bool:
+def update_review_status(conn: sqlite3.Connection, record_id: str, new_status: str, last_verified_at: Optional[str] = None) -> bool:
+    sql = "UPDATE opportunities SET review_status = ?"
+    params = [new_status]
+    if last_verified_at is not None:
+        sql += ", last_verified_at = ?"
+        params.append(last_verified_at)
+    sql += " WHERE id = ?"
+    params.append(record_id)
     with conn:
-        cursor = conn.execute(
-            "UPDATE opportunities SET review_status = ? WHERE id = ?",
-            (new_status, record_id)
-        )
+        cursor = conn.execute(sql, params)
         return cursor.rowcount > 0

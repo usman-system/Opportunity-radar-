@@ -9,20 +9,20 @@ from src.review_cli import main as review_cli_main
 def make_test_opp(**overrides) -> Opportunity:
     today = date(2026, 10, 25)
     defaults = {
-        "id": "opp_rev_1",
-        "title": "Quantum Computing Challenge 2026",
         "canonical_url": "https://example.org/quantum",
-        "source_url": "https://example.org",
+        "title": "Quantum Computing Challenge 2026",
         "raw_content": "Official rules and entry details.",
-        "discovered_at": "2026-10-20T12:00:00Z",
-        "deadline": (today + timedelta(days=25)).isoformat(),
-        "lifecycle_status": "open",
+        "source_url": "https://example.org",
         "eligibility_status": "unconfirmed",
         "eligibility_evidence": None,
         "evidence_url": None,
         "uncertainty_reason": None,
-        "review_status": "pending_review",
+        "deadline": (today + timedelta(days=25)).isoformat(),
         "last_verified_at": today.isoformat(),
+        "review_status": "pending_review",
+        "lifecycle_status": "open",
+        "id": "opp_rev_1",
+        "discovered_at": "2026-10-20T12:00:00Z",
     }
     defaults.update(overrides)
     return Opportunity(**defaults)

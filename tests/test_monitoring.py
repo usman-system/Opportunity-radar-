@@ -14,20 +14,20 @@ from src.monitor_cli import main as monitor_cli_main
 def make_monitored_opp(**overrides) -> Opportunity:
     today = date(2026, 10, 25)
     defaults = {
-        "id": "opp_mon1",
-        "title": "Rover Challenge",
         "canonical_url": "https://example.org/rover",
-        "source_url": "https://example.org",
+        "title": "Rover Challenge",
         "raw_content": "Official announcement text.",
-        "discovered_at": "2026-10-20T12:00:00Z",
-        "deadline": (today + timedelta(days=20)).isoformat(),
-        "lifecycle_status": "open",
+        "source_url": "https://example.org",
         "eligibility_status": "unconfirmed",
         "eligibility_evidence": None,
         "evidence_url": None,
         "uncertainty_reason": None,
-        "review_status": "approved",
+        "deadline": (today + timedelta(days=20)).isoformat(),
         "last_verified_at": today.isoformat(),
+        "review_status": "approved",
+        "lifecycle_status": "open",
+        "id": "opp_mon1",
+        "discovered_at": "2026-10-20T12:00:00Z",
     }
     defaults.update(overrides)
     return Opportunity(**defaults)

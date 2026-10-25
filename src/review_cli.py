@@ -6,6 +6,7 @@ from typing import Optional
 from src.models import Opportunity
 from src.store import (
     get_record,
+    row_to_opportunity,
     init_db,
     list_records_by_status,
     update_review_status,
@@ -61,6 +62,14 @@ def show_record(conn: sqlite3.Connection, record_id: str) -> int:
         ("Title", "title"),
         ("Review status", "review_status"),
         ("Eligibility status", "eligibility_status"),
+        ("Education levels", "education_levels"),
+        ("Participation mode", "participation_mode"),
+        ("Citizenship req", "citizenship_requirement"),
+        ("Eligible countries", "eligible_countries"),
+        ("Participation cost", "participation_cost"),
+        ("Compensation", "compensation"),
+        ("Min age", "min_age"),
+        ("Max age", "max_age"),
         ("Lifecycle status", "lifecycle_status"),
         ("Deadline", "deadline"),
         ("Canonical URL", "canonical_url"),
@@ -77,7 +86,7 @@ def show_record(conn: sqlite3.Connection, record_id: str) -> int:
         print(f"{label}:\n  {value if value not in (None, '') else 'Not provided'}")
 
     # Decision Support Section
-    opp = _record_to_opportunity(record)
+    opp = row_to_opportunity(record)
     summary = build_review_summary(opp, today=date.today())
 
     print("-" * 60)
