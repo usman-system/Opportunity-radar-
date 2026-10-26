@@ -278,3 +278,135 @@ def test_public_presentation_preserves_database_immutability(client, seeded_db):
 
     assert row[0] == '["undergraduate"]'
     assert row[1] == 'unknown'
+
+
+def test_filtering_education_level_strict(client, seeded_db):
+    """Ensure education filter matches listed levels or open_to_all, excluding unknown."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            education_levels
+        ) VALUES (
+            'opp-ed-undergrad', 'Undergrad Only Space Opp', 'Content', 'https://example.com/ed1', 'https://example.com/src1', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '["undergraduate"]'
+        ), (
+            'opp-ed-open', 'Open For All Space Opp', 'Content', 'https://example.com/ed2', 'https://example.com/src2', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '["open_to_all"]'
+        ), (
+            'opp-ed-grad', 'Grad Only Opp', 'Content', 'https://example.com/ed3', 'https://example.com/src3', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            '["graduate"]'
+        ), (
+            'opp-ed-unknown', 'Unknown Education Opp', 'Content', 'https://example.com/ed4', 'https://example.com/src4', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    resp = client.get("/?education=undergraduate")
+    assert resp.status_code == 200
+    assert "Undergrad Only Space Opp" in resp.text
+    assert "Open For All Space Opp" in resp.text
+    assert "Grad Only Opp" not in resp.text
+    assert "Unknown Education Opp" not in resp.text
+
+
+def test_filtering_country_and_global_citizenship(client, seeded_db):
+    """Ensure country filter matches explicit list and global, but never missing country data."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            citizenship_requirement, eligible_countries
+        ) VALUES (
+            'opp-cntry-pk', 'Pakistan Space Contest', 'Content', 'https://example.com/c1', 'https://example.com/s1', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'restricted_countries', '["PK", "US"]'
+        ), (
+            'opp-cntry-global', 'Global Rover Contest', 'Content', 'https://example.com/c2', 'https://example.com/s2', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'global', NULL
+        ), (
+            'opp-cntry-uk', 'UK Only Fellowship', 'Content', 'https://example.com/c3', 'https://example.com/s3', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'restricted_countries', '["GB"]'
+        ), (
+            'opp-cntry-missing', 'Missing Country Info Challenge', 'Content', 'https://example.com/c4', 'https://example.com/s4', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'unknown', NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    resp = client.get("/?country=PK")
+    assert resp.status_code == 200
+    assert "Pakistan Space Contest" in resp.text
+    assert "Global Rover Contest" in resp.text
+    assert "UK Only Fellowship" not in resp.text
+    assert "Missing Country Info Challenge" not in resp.text
+
+
+def test_filtering_age_bounds(client, seeded_db):
+    """Ensure age filter strictly respects min_age and max_age boundaries."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            min_age, max_age
+        ) VALUES (
+            'opp-age-youth', 'Youth Space Camp', 'Content', 'https://example.com/a1', 'https://example.com/s1', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            14, 18
+        ), (
+            'opp-age-adult', 'Professional Mars Fellowship', 'Content', 'https://example.com/a2', 'https://example.com/s2', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            21, 35
+        ), (
+            'opp-age-all', 'All Ages Astronomy Hackathon', 'Content', 'https://example.com/a3', 'https://example.com/s3', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            NULL, NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    # Age 16 should match Youth and All Ages, but NOT Adult
+    resp = client.get("/?age=16")
+    assert resp.status_code == 200
+    assert "Youth Space Camp" in resp.text
+    assert "All Ages Astronomy Hackathon" in resp.text
+    assert "Professional Mars Fellowship" not in resp.text
+
+    # Age 25 should match Adult and All Ages, but NOT Youth
+    resp2 = client.get("/?age=25")
+    assert resp2.status_code == 200
+    assert "Professional Mars Fellowship" in resp2.text
+    assert "All Ages Astronomy Hackathon" in resp2.text
+    assert "Youth Space Camp" not in resp2.text
+
+
+def test_filtering_combines_multiple_dimensions_and_preserves_approval(client, seeded_db):
+    """Ensure multiple filters combine deterministically and non-approved records remain unreachable."""
+    conn = sqlite3.connect(seeded_db)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO opportunities (
+            id, title, raw_content, canonical_url, source_url, discovered_at, review_status, eligibility_status,
+            participation_cost, compensation, participation_mode
+        ) VALUES (
+            'opp-multi-approved', 'Target Multi Match', 'Content', 'https://example.com/m1', 'https://example.com/s1', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'free', 'paid_stipend', 'individual'
+        ), (
+            'opp-multi-unapproved', 'Target Multi Match But Pending', 'Content', 'https://example.com/m2', 'https://example.com/s2', '2026-10-25 12:00:00', 'pending_review', 'verified_eligible',
+            'free', 'paid_stipend', 'individual'
+        ), (
+            'opp-multi-cost-mismatch', 'Paid Fee Match', 'Content', 'https://example.com/m3', 'https://example.com/s3', '2026-10-25 12:00:00', 'approved', 'verified_eligible',
+            'fee_required', 'paid_stipend', 'individual'
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+    resp = client.get("/?cost=free&compensation=paid_stipend&mode=individual")
+    assert resp.status_code == 200
+    assert "Target Multi Match" in resp.text
+    assert "Target Multi Match But Pending" not in resp.text
+    assert "Paid Fee Match" not in resp.text

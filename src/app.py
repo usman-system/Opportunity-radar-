@@ -105,6 +105,13 @@ async def index(
     request: Request,
     q: Optional[str] = Query(None, description="Search keyword"),
     status: Optional[str] = Query(None, description="Eligibility filter"),
+    education: Optional[str] = Query(None, description="Education level filter"),
+    mode: Optional[str] = Query(None, description="Participation mode filter"),
+    citizenship: Optional[str] = Query(None, description="Citizenship requirement filter"),
+    country: Optional[str] = Query(None, description="Country filter"),
+    cost: Optional[str] = Query(None, description="Cost filter"),
+    compensation: Optional[str] = Query(None, description="Compensation filter"),
+    age: Optional[int] = Query(None, description="Applicant age filter"),
 ):
     db_path = get_db_path()
     conn = init_db(db_path)
@@ -113,13 +120,95 @@ async def index(
     query = "SELECT * FROM opportunities WHERE review_status = 'approved'"
     params = []
 
-    if status and status != "all":
-        query += " AND eligibility_status = ?"
-        params.append(status)
+    if status and status.strip() and status.strip() != "all":
+        st_val = status.strip()
+        if st_val in ("verified_eligible", "likely_eligible", "unconfirmed"):
+            query += " AND eligibility_status = ?"
+            params.append(st_val)
+        else:
+            query += " AND 1 = 0"
 
-    if q:
+    if q and q.strip():
         query += " AND (title LIKE ? OR raw_content LIKE ?)"
-        params.extend([f"%{q}%", f"%{q}%"])
+        params.extend([f"%{q.strip()}%", f"%{q.strip()}%"])
+
+    if education and education.strip() and education.strip() != "all":
+        ed_val = education.strip()
+        if ed_val in EDUCATION_LEVELS_ALLOWED:
+            query += """ AND (
+                education_levels IS NOT NULL
+                AND json_valid(education_levels)
+                AND EXISTS (
+                    SELECT 1 FROM json_each(education_levels)
+                    WHERE value = ? OR value = 'open_to_all'
+                )
+            )"""
+            params.append(ed_val)
+        else:
+            query += " AND 1 = 0"
+
+    if mode and mode.strip() and mode.strip() != "all":
+        m_val = mode.strip()
+        if m_val in ("individual", "team"):
+            query += " AND (participation_mode = ? OR participation_mode = 'both')"
+            params.append(m_val)
+        elif m_val == "both":
+            query += " AND participation_mode = 'both'"
+        else:
+            query += " AND 1 = 0"
+
+    if citizenship and citizenship.strip() and citizenship.strip() != "all":
+        cit_val = citizenship.strip()
+        if cit_val in CITIZENSHIP_REQ_ALLOWED and cit_val != "unknown":
+            query += " AND citizenship_requirement = ?"
+            params.append(cit_val)
+        else:
+            query += " AND 1 = 0"
+
+    if country and country.strip() and country.strip() != "all":
+        c_code = country.strip().upper()
+        query += """ AND (
+            (
+                eligible_countries IS NOT NULL
+                AND json_valid(eligible_countries)
+                AND EXISTS (
+                    SELECT 1 FROM json_each(eligible_countries) WHERE UPPER(value) = ?
+                )
+            )
+            OR (
+                citizenship_requirement = 'global'
+                AND (
+                    eligible_countries IS NULL
+                    OR (json_valid(eligible_countries) AND json_array_length(eligible_countries) = 0)
+                )
+            )
+        )"""
+        params.append(c_code)
+
+    if cost and cost.strip() and cost.strip() != "all":
+        cost_val = cost.strip()
+        if cost_val in PARTICIPATION_COST_ALLOWED and cost_val != "unknown":
+            query += " AND participation_cost = ?"
+            params.append(cost_val)
+        else:
+            query += " AND 1 = 0"
+
+    if compensation and compensation.strip() and compensation.strip() != "all":
+        comp_val = compensation.strip()
+        if comp_val in COMPENSATION_ALLOWED and comp_val != "unknown":
+            query += " AND compensation = ?"
+            params.append(comp_val)
+        else:
+            query += " AND 1 = 0"
+
+    if age is not None:
+        if age < 0:
+            query += " AND 1 = 0"
+        else:
+            # Compatibility bound check: excludes opportunities whose known age bounds
+            # disqualify the applicant age; unspecified bounds remain "Not specified".
+            query += " AND (min_age IS NULL OR min_age <= ?) AND (max_age IS NULL OR max_age >= ?)"
+            params.extend([age, age])
 
     query += " ORDER BY deadline ASC"
 
@@ -135,5 +224,12 @@ async def index(
             "opportunities": opportunities,
             "q": q or "",
             "selected_status": status or "all",
+            "selected_education": education or "all",
+            "selected_mode": mode or "all",
+            "selected_citizenship": citizenship or "all",
+            "selected_country": country or "",
+            "selected_cost": cost or "all",
+            "selected_compensation": compensation or "all",
+            "selected_age": age if age is not None else "",
         },
     )
