@@ -111,7 +111,7 @@ async def index(
     country: Optional[str] = Query(None, description="Country filter"),
     cost: Optional[str] = Query(None, description="Cost filter"),
     compensation: Optional[str] = Query(None, description="Compensation filter"),
-    age: Optional[int] = Query(None, description="Applicant age filter"),
+    age: Optional[str] = Query(None, description="Applicant age filter"),
 ):
     db_path = get_db_path()
     conn = init_db(db_path)
@@ -200,6 +200,17 @@ async def index(
             params.append(comp_val)
         else:
             query += " AND 1 = 0"
+
+    # Browsers send age= when the box is blank; treat that as no age given.
+    if age is not None:
+        age = age.strip()
+        if age == "":
+            age = None
+        else:
+            try:
+                age = int(age)
+            except ValueError:
+                age = -1  # invalid input matches nothing
 
     if age is not None:
         if age < 0:
