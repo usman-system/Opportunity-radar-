@@ -79,6 +79,8 @@ class Opportunity:
     compensation: str = "unknown"
     min_age: Optional[int] = None
     max_age: Optional[int] = None
+    review_signal: Optional[str] = None
+    last_observed_at: Optional[str] = None
 
     def validate_structured_eligibility(self) -> list[str]:
         errors: list[str] = []

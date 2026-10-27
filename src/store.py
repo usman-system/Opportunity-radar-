@@ -31,7 +31,9 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
             participation_cost TEXT NOT NULL DEFAULT 'unknown',
             compensation TEXT NOT NULL DEFAULT 'unknown',
             min_age INTEGER,
-            max_age INTEGER
+            max_age INTEGER,
+            review_signal TEXT DEFAULT NULL,
+            last_observed_at TEXT DEFAULT NULL
         );
     """)
 
@@ -49,6 +51,8 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
         ("compensation", "ALTER TABLE opportunities ADD COLUMN compensation TEXT NOT NULL DEFAULT 'unknown';"),
         ("min_age", "ALTER TABLE opportunities ADD COLUMN min_age INTEGER;"),
         ("max_age", "ALTER TABLE opportunities ADD COLUMN max_age INTEGER;"),
+        ("review_signal", "ALTER TABLE opportunities ADD COLUMN review_signal TEXT DEFAULT NULL;"),
+        ("last_observed_at", "ALTER TABLE opportunities ADD COLUMN last_observed_at TEXT DEFAULT NULL;"),
     ]
 
     for col, stmt in migrations:
@@ -103,6 +107,8 @@ def row_to_opportunity(row: Dict[str, Any]) -> Opportunity:
         compensation=row.get("compensation") or "unknown",
         min_age=row.get("min_age"),
         max_age=row.get("max_age"),
+        review_signal=row.get("review_signal"),
+        last_observed_at=row.get("last_observed_at"),
     )
 
 def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
@@ -161,6 +167,72 @@ def insert_record(conn: sqlite3.Connection, record: Opportunity) -> bool:
             ))
             return cursor.rowcount > 0
     except sqlite3.IntegrityError:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM opportunities WHERE id = ? OR canonical_url = ?",
+            (rec_id, getattr(record, "canonical_url", None)),
+        )
+        existing = cursor.fetchone()
+        if not existing:
+            return False
+
+        existing_dict = dict(existing)
+
+        def _norm_ws(val):
+            if val is None:
+                return None
+            return " ".join(str(val).split())
+
+        def _norm_json_list(val):
+            lst = _load_json_list(val) if isinstance(val, str) else val
+            if not lst:
+                return []
+            return sorted(str(x).strip() for x in lst if str(x).strip())
+
+        comparisons = {
+            "title": (_norm_ws(existing_dict.get("title")), _norm_ws(getattr(record, "title", None))),
+            "raw_content": (_norm_ws(existing_dict.get("raw_content")), _norm_ws(getattr(record, "raw_content", None))),
+            "deadline": (existing_dict.get("deadline"), deadline_str),
+            "eligibility_evidence": (_norm_ws(existing_dict.get("eligibility_evidence")), _norm_ws(getattr(record, "eligibility_evidence", None))),
+            "evidence_url": (existing_dict.get("evidence_url"), getattr(record, "evidence_url", None)),
+            "education_levels": (_norm_json_list(existing_dict.get("education_levels")), _norm_json_list(edu_levels_json)),
+            "participation_mode": (existing_dict.get("participation_mode") or "unknown", part_mode),
+            "citizenship_requirement": (existing_dict.get("citizenship_requirement") or "unknown", cit_req),
+            "eligible_countries": (_norm_json_list(existing_dict.get("eligible_countries")), _norm_json_list(countries_json)),
+            "participation_cost": (existing_dict.get("participation_cost") or "unknown", part_cost),
+            "compensation": (existing_dict.get("compensation") or "unknown", comp),
+            "min_age": (existing_dict.get("min_age"), min_age_val),
+            "max_age": (existing_dict.get("max_age"), max_age_val),
+        }
+
+        changed_fields = [col for col, (ex_v, in_v) in comparisons.items() if ex_v != in_v]
+
+        existing_sig = existing_dict.get("review_signal") or ""
+        if existing_sig.startswith("changes_detected: "):
+            current_flagged = {
+                f.strip()
+                for f in existing_sig.replace("changes_detected: ", "").split(",")
+                if f.strip()
+            }
+        else:
+            current_flagged = set()
+
+        if changed_fields:
+            current_flagged.update(changed_fields)
+
+        if current_flagged:
+            final_sig = "changes_detected: " + ", ".join(sorted(current_flagged))
+        else:
+            final_sig = existing_sig if existing_sig else None
+
+        now_str = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+        with conn:
+            conn.execute(
+                "UPDATE opportunities SET last_observed_at = ?, review_signal = ? WHERE id = ?",
+                (now_str, final_sig, existing_dict["id"]),
+            )
         return False
 
 def get_record(conn: sqlite3.Connection, record_id: str) -> Optional[Dict[str, Any]]:

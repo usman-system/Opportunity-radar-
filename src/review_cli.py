@@ -31,6 +31,8 @@ def _record_to_opportunity(record: dict) -> Opportunity:
         discovered_at=record.get("discovered_at"),
         review_status=record["review_status"],
         lifecycle_status=record.get("lifecycle_status", "unknown"),
+        review_signal=record.get("review_signal"),
+        last_observed_at=record.get("last_observed_at"),
     )
 
 def list_pending(conn: sqlite3.Connection) -> int:
@@ -41,6 +43,8 @@ def list_pending(conn: sqlite3.Connection) -> int:
     print(f"{len(records)} pending opportunity/opportunities:\n")
     for record in records:
         print(f"ID:          {record['id']}")
+        if record.get("review_signal"):
+            print(f"  [REVIEW SIGNAL] {record['review_signal']}")
         print(f"Title:       {record['title']}")
         print(f"Lifecycle:   {record.get('lifecycle_status', 'unknown')}")
         print(f"Deadline:    {record.get('deadline') or 'Unknown'}")
