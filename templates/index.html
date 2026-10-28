@@ -181,7 +181,7 @@
         {% if opp.deadline %}
           <span><strong>Deadline:</strong> <time datetime="{{ opp.deadline }}">{{ opp.deadline }}</time></span>
         {% endif %}
-        <span><strong>Eligibility:</strong> {{ opp.eligibility_status }}</span>
+        <span><strong>Eligibility:</strong> {{ opp.eligibility_status }}{% if opp.eligibility_status == "verified_eligible" %} <small>(verified against an official source; check the details for your own situation)</small>{% endif %}</span>
         <span><strong>Last Verified:</strong> {{ opp.last_verified_at or 'Pending' }}</span>
       </div>
 
