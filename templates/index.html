@@ -185,7 +185,7 @@
         <span><strong>Last Verified:</strong> {{ opp.last_verified_at or 'Pending' }}</span>
       </div>
 
-      <a href="{{ opp.canonical_url }}" target="_blank" rel="noopener noreferrer" class="btn-link">Official Application Portal &rarr;</a>
+      <a href="{{ opp.source_url }}" target="_blank" rel="noopener noreferrer" class="btn-link">Official Application Portal &rarr;</a>
     </article>
     {% else %}
       <p>No approved opportunities found.</p>
