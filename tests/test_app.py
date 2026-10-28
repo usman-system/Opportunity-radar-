@@ -346,6 +346,16 @@ def test_filtering_country_and_global_citizenship(client, seeded_db):
     assert "Missing Country Info Challenge" not in resp.text
 
 
+def test_filtering_age_blank_param(client, seeded_db):
+    """Regression test: browsers send age= for blank filters."""
+    resp_no_age = client.get("/")
+    assert resp_no_age.status_code == 200
+    assert "No approved opportunities found" not in resp_no_age.text
+
+    resp_blank_age = client.get("/?age=")
+    assert resp_blank_age.status_code == 200
+    assert resp_blank_age.text == resp_no_age.text
+
 def test_filtering_age_bounds(client, seeded_db):
     """Ensure age filter strictly respects min_age and max_age boundaries."""
     conn = sqlite3.connect(seeded_db)
