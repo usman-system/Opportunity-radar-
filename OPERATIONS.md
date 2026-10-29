@@ -118,3 +118,12 @@ python -m src.review_cli show <record_id>
 ### Verification
 - Full test suite passed: 105 passed in 1.10s.
 - Working tree clean with zero regressions.
+
+## Stages 10-15: Web Presentation, Hardening, Reviewer Queue & Release Readiness
+
+### Changes & Safeguards
+- **Public Feed (`GET /`)**: Enforces `review_status = 'approved'`, hides expired/closed records by default (`?include_closed=1` for historical records), and filters by education, mode, citizenship, country, cost, compensation, and age.
+- **Rediscovery & Signals (`src/store.py`)**: Preserves manual reviewer decisions and `last_verified_at` while flagging field diffs via `review_signal`.
+- **Reviewer Workflow (`GET /review`, `POST /review/{id}`)**: Exposes pending/reviewed queues, review signals, and explicit `approved`, `rejected`, and `clear_signal` actions.
+- **Final Verification**: 144 automated tests passing across unit, hardening, and end-to-end suites.
+
