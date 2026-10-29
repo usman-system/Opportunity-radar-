@@ -221,6 +221,9 @@ async def index(
             query += " AND (min_age IS NULL OR min_age <= ?) AND (max_age IS NULL OR max_age >= ?)"
             params.extend([age, age])
 
+    inc = request.query_params.get("include_closed", "").strip().lower()
+    if inc not in ("1", "true", "yes"):
+        query += " AND (deadline IS NULL OR deadline >= date('now')) AND (lifecycle_status IS NULL OR lifecycle_status != 'closed')"
     query += " ORDER BY deadline ASC"
 
     cursor = conn.cursor()

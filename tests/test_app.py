@@ -100,14 +100,14 @@ def test_index_shows_only_approved_records(client):
     # Approved records must be visible
     assert "NASA International Space Apps Challenge 2026" in html
     assert "University Rover Challenge 2027" in html
-    assert "European Rover Challenge 2026" in html
+    assert "European Rover Challenge 2026" not in html
     assert "Approved Rolling Initiative" in html
     # Pending and rejected records must never appear
     assert "ESA Fly Your Satellite! Programme" not in html
     assert "Ansys Student Aerospace Engineering Fellowship" not in html
 
 def test_index_marks_closed_opportunity_historical(client):
-    response = client.get("/")
+    response = client.get("/?include_closed=1")
     assert response.status_code == 200
     html = response.text
     assert "European Rover Challenge 2026" in html
