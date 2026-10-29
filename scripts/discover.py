@@ -88,6 +88,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     sources_succeeded = 0
     sources_failed = 0
+    fetch_failures = 0
+    parse_failures = 0
+    zero_candidates = 0
+    sources_with_candidates = 0
     all_raw_candidates: list[RawCandidate] = []
     discovery_time = utc_now_iso()
 
@@ -102,15 +106,29 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         try:
             payload = fetch_source_payload(source.source_url, timeout)
-            parsed = adapter_fn(payload, source, discovered_at=discovery_time)
-            all_raw_candidates.extend(parsed)
-            sources_succeeded += 1
-        except DiscoveryError as de:
-            print(f"Source failure [{source.source_id}]: {de}", file=sys.stderr)
-            sources_failed += 1
         except Exception as e:
-            print(f"Unexpected error for [{source.source_id}]: {e}", file=sys.stderr)
+            print(f"Source failure [{source.source_id}]: FETCH_FAILED - {e}", file=sys.stderr)
+            fetch_failures += 1
             sources_failed += 1
+            continue
+
+        try:
+            parsed = adapter_fn(payload, source, discovered_at=discovery_time)
+        except Exception as e:
+            print(f"Source failure [{source.source_id}]: PARSE_FAILED - {e}", file=sys.stderr)
+            parse_failures += 1
+            sources_failed += 1
+            continue
+
+        if not parsed:
+            print(f"Warning: Source '{source.source_id}' returned ZERO_CANDIDATES.", file=sys.stderr)
+            zero_candidates += 1
+            sources_succeeded += 1
+        else:
+            print(f"Source '{source.source_id}': CANDIDATES_FOUND ({len(parsed)})")
+            sources_with_candidates += 1
+            sources_succeeded += 1
+            all_raw_candidates.extend(parsed)
 
     total_discovered = len(all_raw_candidates)
     
@@ -182,6 +200,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Sources selected: {len(selected_sources)}")
     print(f"Sources succeeded: {sources_succeeded}")
     print(f"Sources failed: {sources_failed}")
+    print(f"Discovery outcomes:")
+    print(f"  Fetch failures: {fetch_failures}")
+    print(f"  Parse failures: {parse_failures}")
+    print(f"  Zero-candidate sources: {zero_candidates}")
+    print(f"  Sources with candidates: {sources_with_candidates}")
     print(f"Candidates discovered: {total_discovered}")
     print(f"Candidates processed: {total_processed}" + (" (capped)" if truncated else ""))
     print(f"Inserted: {inserted}" if not args.dry_run else f"Would insert: {inserted}")
