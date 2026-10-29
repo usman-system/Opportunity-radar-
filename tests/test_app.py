@@ -420,3 +420,38 @@ def test_filtering_combines_multiple_dimensions_and_preserves_approval(client, s
     assert "Target Multi Match" in resp.text
     assert "Target Multi Match But Pending" not in resp.text
     assert "Paid Fee Match" not in resp.text
+
+
+def test_stage14_reviewer_workflow(client, seeded_db):
+    import sqlite3
+    r1 = client.get("/review?status=pending_review")
+    assert r1.status_code == 200
+    assert "ESA Fly Your Satellite! Programme" in r1.text
+    assert "NASA International Space Apps Challenge 2026" not in r1.text
+
+    r2 = client.post("/review/esa-pending", data={"decision": "approved"}, follow_redirects=True)
+    assert r2.status_code == 200
+    assert "ESA Fly Your Satellite! Programme" in client.get("/").text
+
+    conn = sqlite3.connect(seeded_db)
+    insert_record(conn, Opportunity(
+        id="esa-redisc",
+        title="ESA Fly Your Satellite! Programme",
+        canonical_url="https://example.org/esa-portal",
+        source_url="https://example.org/esa-src",
+        raw_content="Updated content",
+        deadline="2027-06-01",
+        lifecycle_status="open",
+        review_status="pending_review",
+        eligibility_status="unconfirmed",
+    ))
+    row = conn.execute("SELECT review_status, last_verified_at, review_signal FROM opportunities WHERE id='esa-pending'").fetchone()
+    conn.close()
+    assert row[0] == "approved" and row[1] is not None and "changes_detected" in (row[2] or "")
+
+    client.post("/review/esa-pending", data={"decision": "clear_signal"})
+    conn2 = sqlite3.connect(seeded_db)
+    sig = conn2.execute("SELECT review_signal FROM opportunities WHERE id='esa-pending'").fetchone()[0]
+    conn2.close()
+    assert sig is None
+

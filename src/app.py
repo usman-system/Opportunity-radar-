@@ -247,3 +247,47 @@ async def index(
             "selected_age": age if age is not None else "",
         },
     )
+
+
+from datetime import datetime, timezone
+from urllib.parse import parse_qs
+from fastapi.responses import RedirectResponse
+from src.store import update_review_status
+
+
+@app.get("/review", response_class=HTMLResponse)
+async def review_queue(request: Request):
+    st = request.query_params.get("status", "all").strip().lower()
+    conn = sqlite3.connect(get_db_path())
+    conn.row_factory = sqlite3.Row
+    sql = "SELECT * FROM opportunities"
+    params = []
+    if st in ("pending_review", "approved", "rejected"):
+        sql += " WHERE review_status = ?"
+        params.append(st)
+    sql += " ORDER BY discovered_at DESC"
+    rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    conn.close()
+    return templates.TemplateResponse(
+        request=request,
+        name="review.html",
+        context={"opportunities": rows, "selected_status": st},
+    )
+
+
+@app.post("/review/{record_id}")
+async def review_action(record_id: str, request: Request):
+    raw = (await request.body()).decode("utf-8", errors="ignore")
+    dec = (parse_qs(raw).get("decision", [""])[0] or "").strip()
+    conn = sqlite3.connect(get_db_path())
+    if dec in ("approved", "rejected"):
+        ver = datetime.now(timezone.utc).strftime("%Y-%m-%d") if dec == "approved" else None
+        update_review_status(conn, record_id, dec, ver)
+        with conn:
+            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
+    elif dec == "clear_signal":
+        with conn:
+            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
+    conn.close()
+    return RedirectResponse(url="/review", status_code=303)
+

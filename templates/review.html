@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Reviewer Queue</title></head>
+<body>
+<h1>Reviewer Queue</h1>
+{% for opp in opportunities %}
+<article>
+  <h2>{{ opp.title }}</h2>
+  <p>Status: {{ opp.review_status }} | Signal: {{ opp.review_signal or "None" }}</p>
+  <p>Deadline: {{ opp.deadline or "Not specified" }} | Eligibility: {{ opp.eligibility_status }}</p>
+  <p>Evidence: {{ opp.eligibility_evidence or "Not specified" }}</p>
+  <p>Verified: {{ opp.last_verified_at or "Pending" }}</p>
+  <p><a href="{{ opp.source_url }}">Source</a> | <a href="{{ opp.canonical_url }}">Portal</a></p>
+  <form method="post" action="/review/{{ opp.id }}">
+    <button type="submit" name="decision" value="approved">Approve</button>
+    <button type="submit" name="decision" value="rejected">Reject</button>
+    <button type="submit" name="decision" value="clear_signal">Clear Signal</button>
+  </form>
+</article>
+{% else %}
+<p>No opportunities in queue.</p>
+{% endfor %}
+</body>
+</html>
