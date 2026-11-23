@@ -2,9 +2,24 @@ import os
 import json
 import sqlite3
 from typing import Optional, Any
-from fastapi import FastAPI, Request, Query
+import anyio
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request, Query, status
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from src.auth import (
+    MAX_LOGIN_BODY_BYTES,
+    authenticate_admin,
+    generate_csrf_token,
+    get_secret_key,
+    is_production,
+    login_rate_limiter,
+    read_bounded_body,
+    require_admin,
+    verify_csrf_token,
+)
 
 from src.store import init_db
 from src.models import (
@@ -15,8 +30,19 @@ from src.models import (
     COMPENSATION_ALLOWED,
 )
 
+load_dotenv()
+
 app = FastAPI(title="Opportunity Radar")
 templates = Jinja2Templates(directory="templates")
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=get_secret_key(),
+    session_cookie="radar_session",
+    https_only=is_production(),
+    same_site="lax",
+    max_age=3600 * 8,
+)
 
 
 def get_db_path() -> str:
@@ -255,6 +281,88 @@ from fastapi.responses import RedirectResponse
 from src.store import update_review_status
 
 
+@app.get("/login", response_class=HTMLResponse)
+async def login_form(request: Request):
+    if request.session.get("authenticated") is True:
+        return RedirectResponse(url="/review", status_code=status.HTTP_303_SEE_OTHER)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={},
+    )
+
+
+@app.post("/login", response_class=HTMLResponse)
+async def login_action(request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    if not login_rate_limiter.is_allowed(client_ip):
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Too many login attempts. Please try again later."},
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    try:
+        raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={"error": "Login request payload exceeds the 8 KB limit."},
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+        raise
+
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    parsed = parse_qs(raw, keep_blank_values=True)
+    username = (parsed.get("username", [""])[0] or "").strip()
+    password = parsed.get("password", [""])[0] or ""
+
+    try:
+        authenticated = await anyio.to_thread.run_sync(
+            authenticate_admin, username, password
+        )
+    except RuntimeError:
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Server authentication configuration error."},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    if authenticated:
+        request.session.clear()
+        request.session["authenticated"] = True
+        request.session["admin_user"] = username
+        request.session["csrf_token"] = generate_csrf_token()
+        return RedirectResponse(url="/review", status_code=status.HTTP_303_SEE_OTHER)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"error": "Invalid username or password."},
+        status_code=status.HTTP_401_UNAUTHORIZED,
+    )
+
+
+@app.post("/logout")
+async def logout_action(
+    request: Request,
+    _admin: str = Depends(require_admin),
+):
+    raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    csrf_token = (parse_qs(raw).get("csrf_token", [""])[0] or "").strip()
+    verify_csrf_token(request, csrf_token)
+    request.session.clear()
+    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+# DEPLOYMENT BOUNDARY NOTE (Phase 1):
+# GET /review and POST /review/{record_id} remain unprotected in Phase 1.
+# Do not expose this service publicly until Phase 2 route protection and CSRF enforcement are applied.
 @app.get("/review", response_class=HTMLResponse)
 async def review_queue(request: Request):
     st = request.query_params.get("status", "all").strip().lower()
