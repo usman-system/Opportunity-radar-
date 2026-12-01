@@ -1,10 +1,10 @@
 """
-Authentication and session security primitives for Opportunity Radar (Phase 1 Foundation).
+Authentication and session security primitives for Opportunity Radar (Phase 1 & Phase 2).
 
-DEPLOYMENT BOUNDARY WARNING:
-Phase 1 establishes session middleware, /login, and /logout only.
-GET /review and POST /review/{record_id} are NOT yet protected in Phase 1.
-Do NOT expose the application publicly until Phase 2 route protection and CSRF wiring are complete.
+Phase 1 established session middleware, fail-closed secret/bcrypt checks, bounded request
+bodies, login rate limiting, and CSRF-protected /logout.
+Phase 2 protects GET /review and POST /review/{record_id} with session authentication,
+session-bound CSRF validation, allowlisted decisions, and atomic SQLite audit logging.
 """
 
 import os

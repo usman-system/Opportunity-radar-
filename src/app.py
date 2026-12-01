@@ -277,10 +277,9 @@ async def index(
     )
 
 
-from datetime import datetime, timezone
 from urllib.parse import parse_qs
 from fastapi.responses import RedirectResponse
-from src.store import apply_review_decision, update_review_status
+from src.store import apply_review_decision
 
 
 @app.get("/login", response_class=HTMLResponse)
