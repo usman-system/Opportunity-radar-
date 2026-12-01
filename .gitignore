@@ -3,3 +3,11 @@ __pycache__/
 *.db
 .pytest_cache/
 all_code.txt
+# Environment secrets
+.env
+.env.*
+# Allow the example template
+!.env.example
+# SQLite sidecar files
+*.db-wal
+*.db-shm
