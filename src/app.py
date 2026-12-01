@@ -4,7 +4,7 @@ import sqlite3
 from typing import Optional, Any
 import anyio
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, Query, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Query, status
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -32,18 +32,8 @@ from src.models import (
 
 load_dotenv()
 
-app = FastAPI(title="Opportunity Radar")
+router = APIRouter()
 templates = Jinja2Templates(directory="templates")
-
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=get_secret_key(),
-    session_cookie="radar_session",
-    https_only=is_production(),
-    same_site="lax",
-    max_age=3600 * 8,
-)
-
 
 def get_db_path() -> str:
     return os.environ.get("OPPORTUNITY_RADAR_DB", "opportunities.db")
@@ -126,7 +116,7 @@ def format_public_field(key: str, value: Any) -> str:
 templates.env.filters["format_field"] = format_public_field
 
 
-@app.get("/", response_class=HTMLResponse)
+@router.get("/", response_class=HTMLResponse)
 async def index(
     request: Request,
     q: Optional[str] = Query(None, description="Search keyword"),
@@ -281,7 +271,7 @@ from fastapi.responses import RedirectResponse
 from src.store import update_review_status
 
 
-@app.get("/login", response_class=HTMLResponse)
+@router.get("/login", response_class=HTMLResponse)
 async def login_form(request: Request):
     if request.session.get("authenticated") is True:
         return RedirectResponse(url="/review", status_code=status.HTTP_303_SEE_OTHER)
@@ -292,7 +282,7 @@ async def login_form(request: Request):
     )
 
 
-@app.post("/login", response_class=HTMLResponse)
+@router.post("/login", response_class=HTMLResponse)
 async def login_action(request: Request):
     client_ip = request.client.host if request.client else "unknown"
     if not login_rate_limiter.is_allowed(client_ip):
@@ -347,7 +337,7 @@ async def login_action(request: Request):
     )
 
 
-@app.post("/logout")
+@router.post("/logout")
 async def logout_action(
     request: Request,
     _admin: str = Depends(require_admin),
@@ -363,7 +353,7 @@ async def logout_action(
 # DEPLOYMENT BOUNDARY NOTE (Phase 1):
 # GET /review and POST /review/{record_id} remain unprotected in Phase 1.
 # Do not expose this service publicly until Phase 2 route protection and CSRF enforcement are applied.
-@app.get("/review", response_class=HTMLResponse)
+@router.get("/review", response_class=HTMLResponse)
 async def review_queue(request: Request):
     st = request.query_params.get("status", "all").strip().lower()
     conn = sqlite3.connect(get_db_path())
@@ -383,7 +373,7 @@ async def review_queue(request: Request):
     )
 
 
-@app.post("/review/{record_id}")
+@router.post("/review/{record_id}")
 async def review_action(record_id: str, request: Request):
     raw = (await request.body()).decode("utf-8", errors="ignore")
     dec = (parse_qs(raw).get("decision", [""])[0] or "").strip()
@@ -399,3 +389,25 @@ async def review_action(record_id: str, request: Request):
     conn.close()
     return RedirectResponse(url="/review", status_code=303)
 
+
+def create_app() -> FastAPI:
+    prod = is_production()
+    application = FastAPI(
+        title="Opportunity Radar",
+        docs_url=None if prod else "/docs",
+        redoc_url=None if prod else "/redoc",
+        openapi_url=None if prod else "/openapi.json",
+    )
+    application.add_middleware(
+        SessionMiddleware,
+        secret_key=get_secret_key(),
+        session_cookie="radar_session",
+        https_only=prod,
+        same_site="lax",
+        max_age=3600 * 8,
+    )
+    application.include_router(router)
+    return application
+
+
+app = create_app()
