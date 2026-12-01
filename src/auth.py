@@ -93,7 +93,7 @@ async def read_bounded_body(request: Request, max_bytes: int = MAX_LOGIN_BODY_BY
         try:
             if int(content_length) > max_bytes:
                 raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     detail="Request body too large.",
                 )
         except ValueError:
@@ -103,7 +103,7 @@ async def read_bounded_body(request: Request, max_bytes: int = MAX_LOGIN_BODY_BY
     async for chunk in request.stream():
         if len(chunks) + len(chunk) > max_bytes:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Request body too large.",
             )
         chunks.extend(chunk)
@@ -190,6 +190,15 @@ def authenticate_admin(username: str, password: str) -> bool:
 def generate_csrf_token() -> str:
     """Generate a cryptographically strong URL-safe CSRF token."""
     return secrets.token_urlsafe(32)
+
+
+def ensure_csrf_token(request: Request) -> str:
+    """Return the current session's CSRF token, generating and storing one if absent."""
+    token = request.session.get("csrf_token")
+    if not token:
+        token = generate_csrf_token()
+        request.session["csrf_token"] = token
+    return str(token)
 
 
 def verify_csrf_token(request: Request, submitted_token: str) -> None:

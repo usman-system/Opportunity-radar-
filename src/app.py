@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from src.auth import (
+    ensure_csrf_token,
     MAX_LOGIN_BODY_BYTES,
     authenticate_admin,
     generate_csrf_token,
@@ -23,6 +24,7 @@ from src.auth import (
 
 from src.store import init_db
 from src.models import (
+    REVIEW_DECISIONS_ALLOWED,
     EDUCATION_LEVELS_ALLOWED,
     PARTICIPATION_MODE_ALLOWED,
     CITIZENSHIP_REQ_ALLOWED,
@@ -278,7 +280,7 @@ async def index(
 from datetime import datetime, timezone
 from urllib.parse import parse_qs
 from fastapi.responses import RedirectResponse
-from src.store import update_review_status
+from src.store import apply_review_decision, update_review_status
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -306,12 +308,12 @@ async def login_action(request: Request):
     try:
         raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
     except HTTPException as exc:
-        if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+        if exc.status_code == status.HTTP_413_CONTENT_TOO_LARGE:
             return templates.TemplateResponse(
                 request=request,
                 name="login.html",
                 context={"error": "Login request payload exceeds the 8 KB limit."},
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             )
         raise
 
@@ -360,13 +362,14 @@ async def logout_action(
     return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
 
-# DEPLOYMENT BOUNDARY NOTE (Phase 1):
-# GET /review and POST /review/{record_id} remain unprotected in Phase 1.
-# Do not expose this service publicly until Phase 2 route protection and CSRF enforcement are applied.
 @app.get("/review", response_class=HTMLResponse)
 async def review_queue(request: Request):
+    if request.session.get("authenticated") is not True or not request.session.get("admin_user"):
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+
+    csrf_token = ensure_csrf_token(request)
     st = request.query_params.get("status", "all").strip().lower()
-    conn = sqlite3.connect(get_db_path())
+    conn = init_db(get_db_path())
     conn.row_factory = sqlite3.Row
     sql = "SELECT * FROM opportunities"
     params = []
@@ -379,23 +382,37 @@ async def review_queue(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="review.html",
-        context={"opportunities": rows, "selected_status": st},
+        context={
+            "opportunities": rows,
+            "selected_status": st,
+            "csrf_token": csrf_token,
+            "admin_user": request.session.get("admin_user"),
+        },
     )
 
 
 @app.post("/review/{record_id}")
-async def review_action(record_id: str, request: Request):
-    raw = (await request.body()).decode("utf-8", errors="ignore")
-    dec = (parse_qs(raw).get("decision", [""])[0] or "").strip()
-    conn = sqlite3.connect(get_db_path())
-    if dec in ("approved", "rejected"):
-        ver = datetime.now(timezone.utc).strftime("%Y-%m-%d") if dec == "approved" else None
-        update_review_status(conn, record_id, dec, ver)
-        with conn:
-            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
-    elif dec == "clear_signal":
-        with conn:
-            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
-    conn.close()
-    return RedirectResponse(url="/review", status_code=303)
+async def review_action(
+    record_id: str,
+    request: Request,
+    admin_user: str = Depends(require_admin),
+):
+    raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    parsed = parse_qs(raw, keep_blank_values=True)
+    csrf_token = (parsed.get("csrf_token", [""])[0] or "").strip()
+    verify_csrf_token(request, csrf_token)
 
+    dec = (parsed.get("decision", [""])[0] or "").strip()
+    if dec not in REVIEW_DECISIONS_ALLOWED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid review decision",
+        )
+
+    conn = init_db(get_db_path())
+    try:
+        apply_review_decision(conn, record_id, dec, admin_user)
+    finally:
+        conn.close()
+    return RedirectResponse(url="/review", status_code=status.HTTP_303_SEE_OTHER)
