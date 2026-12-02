@@ -236,8 +236,7 @@ def test_csrf_helpers_and_post_logout_protection():
 
     logout_resp = client.post(
         "/logout",
-        data=urllib.parse.urlencode({"csrf_token": csrf_token}),
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data={"csrf_token": csrf_token},
         follow_redirects=False,
     )
     assert logout_resp.status_code == 303

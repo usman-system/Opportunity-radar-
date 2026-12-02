@@ -422,14 +422,39 @@ def test_filtering_combines_multiple_dimensions_and_preserves_approval(client, s
     assert "Paid Fee Match" not in resp.text
 
 
-def test_stage14_reviewer_workflow(client, seeded_db):
+def test_stage14_reviewer_workflow(client, seeded_db, monkeypatch):
+    import re
     import sqlite3
+    import bcrypt
+    from src.auth import login_rate_limiter
+
+    test_pass = "Stage14TestPassword!2026"
+    test_hash = bcrypt.hashpw(test_pass.encode("utf-8"), bcrypt.gensalt(rounds=4)).decode("utf-8")
+    monkeypatch.setenv("ADMIN_USERNAME", "stage14_admin")
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", test_hash)
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    login_rate_limiter.reset()
+
+    login_resp = client.post(
+        "/login",
+        data={"username": "stage14_admin", "password": test_pass},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code == 303
+
     r1 = client.get("/review?status=pending_review")
     assert r1.status_code == 200
     assert "ESA Fly Your Satellite! Programme" in r1.text
     assert "NASA International Space Apps Challenge 2026" not in r1.text
+    match = re.search(r'name="csrf_token"\s+value="([^"]+)"', r1.text)
+    assert match is not None
+    csrf_token = match.group(1)
 
-    r2 = client.post("/review/esa-pending", data={"decision": "approved"}, follow_redirects=True)
+    r2 = client.post(
+        "/review/esa-pending",
+        data={"decision": "approved", "csrf_token": csrf_token},
+        follow_redirects=True,
+    )
     assert r2.status_code == 200
     assert "ESA Fly Your Satellite! Programme" in client.get("/").text
 
@@ -449,9 +474,11 @@ def test_stage14_reviewer_workflow(client, seeded_db):
     conn.close()
     assert row[0] == "approved" and row[1] is not None and "changes_detected" in (row[2] or "")
 
-    client.post("/review/esa-pending", data={"decision": "clear_signal"})
+    client.post(
+        "/review/esa-pending",
+        data={"decision": "clear_signal", "csrf_token": csrf_token},
+    )
     conn2 = sqlite3.connect(seeded_db)
     sig = conn2.execute("SELECT review_signal FROM opportunities WHERE id='esa-pending'").fetchone()[0]
     conn2.close()
     assert sig is None
-

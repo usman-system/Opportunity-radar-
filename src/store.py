@@ -3,7 +3,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone, date
 from typing import Optional, List, Dict, Any, Union
-from src.models import Opportunity
+from src.models import Opportunity, REVIEW_STATUS_ALLOWED, REVIEW_DECISIONS_ALLOWED
 
 def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
@@ -59,6 +59,17 @@ def init_db(db_path: str = "opportunities.db") -> sqlite3.Connection:
         if col not in columns:
             cursor.execute(stmt)
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_user TEXT NOT NULL,
+            action TEXT NOT NULL,
+            opportunity_id TEXT NOT NULL,
+            timestamp_utc TEXT NOT NULL,
+            previous_state TEXT,
+            resulting_state TEXT
+        );
+    """)
     conn.commit()
     return conn
 
@@ -248,7 +259,15 @@ def list_records_by_status(conn: sqlite3.Connection, status: str) -> List[Dict[s
     cursor.execute("SELECT * FROM opportunities WHERE review_status = ? ORDER BY discovered_at DESC", (status,))
     return [dict(row) for row in cursor.fetchall()]
 
-def update_review_status(conn: sqlite3.Connection, record_id: str, new_status: str, last_verified_at: Optional[str] = None) -> bool:
+def update_review_status(
+    conn: sqlite3.Connection,
+    record_id: str,
+    new_status: str,
+    last_verified_at: Optional[str] = None,
+    commit: bool = True,
+) -> bool:
+    if new_status not in REVIEW_STATUS_ALLOWED:
+        raise ValueError(f"Invalid review_status: {new_status!r}")
     sql = "UPDATE opportunities SET review_status = ?"
     params = [new_status]
     if last_verified_at is not None:
@@ -256,6 +275,89 @@ def update_review_status(conn: sqlite3.Connection, record_id: str, new_status: s
         params.append(last_verified_at)
     sql += " WHERE id = ?"
     params.append(record_id)
+    if commit:
+        with conn:
+            cursor = conn.execute(sql, params)
+            return cursor.rowcount > 0
+    cursor = conn.execute(sql, params)
+    return cursor.rowcount > 0
+
+
+def record_audit_log(
+    conn: sqlite3.Connection,
+    admin_user: str,
+    action: str,
+    opportunity_id: str,
+    previous_state: Optional[Dict[str, Any]],
+    resulting_state: Optional[Dict[str, Any]],
+    timestamp_utc: Optional[str] = None,
+    commit: bool = True,
+) -> int:
+    ts = timestamp_utc or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    prev_json = json.dumps(previous_state, sort_keys=True) if previous_state is not None else None
+    res_json = json.dumps(resulting_state, sort_keys=True) if resulting_state is not None else None
+    sql = """
+        INSERT INTO audit_log (
+            admin_user, action, opportunity_id, timestamp_utc, previous_state, resulting_state
+        ) VALUES (?, ?, ?, ?, ?, ?);
+    """
+    params = (admin_user, action, opportunity_id, ts, prev_json, res_json)
+    if commit:
+        with conn:
+            cursor = conn.execute(sql, params)
+            return int(cursor.lastrowid)
+    cursor = conn.execute(sql, params)
+    return int(cursor.lastrowid)
+
+
+def apply_review_decision(
+    conn: sqlite3.Connection,
+    record_id: str,
+    decision: str,
+    admin_user: str,
+) -> bool:
+    if decision not in REVIEW_DECISIONS_ALLOWED:
+        raise ValueError(f"Invalid review decision: {decision!r}")
+    if not admin_user or not str(admin_user).strip():
+        raise ValueError("admin_user is required.")
+    admin_clean = str(admin_user).strip()
+
     with conn:
-        cursor = conn.execute(sql, params)
-        return cursor.rowcount > 0
+        conn.execute("BEGIN IMMEDIATE")
+        existing = get_record(conn, record_id)
+        if existing is None:
+            return False
+
+        previous_state = {
+            "review_status": existing["review_status"],
+            "last_verified_at": existing["last_verified_at"],
+            "review_signal": existing["review_signal"],
+        }
+
+        if decision in ("approved", "rejected"):
+            ver = datetime.now(timezone.utc).strftime("%Y-%m-%d") if decision == "approved" else None
+            update_review_status(conn, record_id, decision, ver, commit=False)
+            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
+            resulting_state = {
+                "review_status": decision,
+                "last_verified_at": ver if ver is not None else existing["last_verified_at"],
+                "review_signal": None,
+            }
+        else:
+            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
+            resulting_state = {
+                "review_status": existing["review_status"],
+                "last_verified_at": existing["last_verified_at"],
+                "review_signal": None,
+            }
+
+        record_audit_log(
+            conn,
+            admin_user=admin_clean,
+            action=decision,
+            opportunity_id=record_id,
+            previous_state=previous_state,
+            resulting_state=resulting_state,
+            commit=False,
+        )
+        return True

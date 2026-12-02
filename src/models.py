@@ -10,6 +10,9 @@ ReviewStatus = Literal[
     "rejected",
 ]
 
+REVIEW_STATUS_ALLOWED = {"pending_review", "approved", "rejected"}
+REVIEW_DECISIONS_ALLOWED = {"approved", "rejected", "clear_signal"}
+
 LifecycleStatus = Literal[
     "upcoming",
     "open",

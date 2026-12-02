@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from src.auth import (
+    ensure_csrf_token,
     MAX_LOGIN_BODY_BYTES,
     authenticate_admin,
     generate_csrf_token,
@@ -23,6 +24,7 @@ from src.auth import (
 
 from src.store import init_db
 from src.models import (
+    REVIEW_DECISIONS_ALLOWED,
     EDUCATION_LEVELS_ALLOWED,
     PARTICIPATION_MODE_ALLOWED,
     CITIZENSHIP_REQ_ALLOWED,
@@ -265,10 +267,9 @@ async def index(
     )
 
 
-from datetime import datetime, timezone
 from urllib.parse import parse_qs
 from fastapi.responses import RedirectResponse
-from src.store import update_review_status
+from src.store import apply_review_decision
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -296,12 +297,12 @@ async def login_action(request: Request):
     try:
         raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
     except HTTPException as exc:
-        if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+        if exc.status_code == status.HTTP_413_CONTENT_TOO_LARGE:
             return templates.TemplateResponse(
                 request=request,
                 name="login.html",
                 context={"error": "Login request payload exceeds the 8 KB limit."},
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             )
         raise
 
@@ -350,13 +351,14 @@ async def logout_action(
     return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
 
-# DEPLOYMENT BOUNDARY NOTE (Phase 1):
-# GET /review and POST /review/{record_id} remain unprotected in Phase 1.
-# Do not expose this service publicly until Phase 2 route protection and CSRF enforcement are applied.
 @router.get("/review", response_class=HTMLResponse)
 async def review_queue(request: Request):
+    if request.session.get("authenticated") is not True or not request.session.get("admin_user"):
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+
+    csrf_token = ensure_csrf_token(request)
     st = request.query_params.get("status", "all").strip().lower()
-    conn = sqlite3.connect(get_db_path())
+    conn = init_db(get_db_path())
     conn.row_factory = sqlite3.Row
     sql = "SELECT * FROM opportunities"
     params = []
@@ -369,7 +371,12 @@ async def review_queue(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="review.html",
-        context={"opportunities": rows, "selected_status": st},
+        context={
+            "opportunities": rows,
+            "selected_status": st,
+            "csrf_token": csrf_token,
+            "admin_user": request.session.get("admin_user"),
+        },
     )
 
 
