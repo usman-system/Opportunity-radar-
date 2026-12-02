@@ -381,20 +381,30 @@ async def review_queue(request: Request):
 
 
 @router.post("/review/{record_id}")
-async def review_action(record_id: str, request: Request):
-    raw = (await request.body()).decode("utf-8", errors="ignore")
-    dec = (parse_qs(raw).get("decision", [""])[0] or "").strip()
-    conn = sqlite3.connect(get_db_path())
-    if dec in ("approved", "rejected"):
-        ver = datetime.now(timezone.utc).strftime("%Y-%m-%d") if dec == "approved" else None
-        update_review_status(conn, record_id, dec, ver)
-        with conn:
-            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
-    elif dec == "clear_signal":
-        with conn:
-            conn.execute("UPDATE opportunities SET review_signal = NULL WHERE id = ?", (record_id,))
-    conn.close()
-    return RedirectResponse(url="/review", status_code=303)
+async def review_action(
+    record_id: str,
+    request: Request,
+    admin_user: str = Depends(require_admin),
+):
+    raw_bytes = await read_bounded_body(request, max_bytes=MAX_LOGIN_BODY_BYTES)
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    parsed = parse_qs(raw, keep_blank_values=True)
+    csrf_token = (parsed.get("csrf_token", [""])[0] or "").strip()
+    verify_csrf_token(request, csrf_token)
+
+    dec = (parsed.get("decision", [""])[0] or "").strip()
+    if dec not in REVIEW_DECISIONS_ALLOWED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid review decision",
+        )
+
+    conn = init_db(get_db_path())
+    try:
+        apply_review_decision(conn, record_id, dec, admin_user)
+    finally:
+        conn.close()
+    return RedirectResponse(url="/review", status_code=status.HTTP_303_SEE_OTHER)
 
 
 def create_app() -> FastAPI:
