@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import pytest
 from starlette.testclient import TestClient
 from src.app import app
@@ -11,13 +12,14 @@ def test_full_pipeline_seed_to_review_to_publication(tmp_path, monkeypatch):
     monkeypatch.setenv("OPPORTUNITY_RADAR_DB", db_path)
     
     conn = init_db(db_path)
+    future_deadline = (date.today() + timedelta(days=30)).isoformat()
     opp_to_approve = Opportunity(
         id="e2e-approved",
         title="E2E Global Space Challenge",
         canonical_url="https://example.org/e2e-space",
         source_url="https://example.org/e2e-source",
         raw_content="Opportunity to be approved in review workflow",
-        deadline="2026-12-01",
+        deadline=future_deadline,
         lifecycle_status="open",
         review_status="pending_review",
         eligibility_status="unconfirmed",
@@ -74,7 +76,7 @@ def test_full_pipeline_seed_to_review_to_publication(tmp_path, monkeypatch):
     html = resp_after.text
     assert "E2E Global Space Challenge" in html
     assert "Open" in html
-    assert "2026-12-01" in html
+    assert future_deadline in html
     assert "E2E Unverified Drone Program" not in html
     assert "E2E Pending Workshop" not in html
 

@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import pytest
 from starlette.testclient import TestClient
 from src.app import app
@@ -10,6 +11,11 @@ def seeded_db(tmp_path, monkeypatch):
     monkeypatch.setenv("OPPORTUNITY_RADAR_DB", db_file)
     conn = init_db(db_file)
     
+    today = date.today()
+    future_nasa_deadline = (today + timedelta(days=45)).isoformat()
+    future_urc_deadline = (today + timedelta(days=30)).isoformat()
+    past_erc_deadline = (today - timedelta(days=60)).isoformat()
+
     records = [
         Opportunity(
             id="nasa-2026",
@@ -17,7 +23,7 @@ def seeded_db(tmp_path, monkeypatch):
             canonical_url="https://example.org/nasa-portal",
             source_url="https://example.org/nasa-src",
             raw_content="NASA hackathon data challenge",
-            deadline="2026-11-15",
+            deadline=future_nasa_deadline,
             lifecycle_status="open",
             review_status="approved",
             eligibility_status="unconfirmed",
@@ -28,7 +34,7 @@ def seeded_db(tmp_path, monkeypatch):
             canonical_url="https://example.org/urc-portal",
             source_url="https://example.org/urc-src",
             raw_content="URC university robotics",
-            deadline="2026-10-30",
+            deadline=future_urc_deadline,
             lifecycle_status="open",
             review_status="approved",
             eligibility_status="verified_eligible",
@@ -41,7 +47,7 @@ def seeded_db(tmp_path, monkeypatch):
             canonical_url="https://example.org/erc-portal",
             source_url="https://example.org/erc-src",
             raw_content="ERC historical challenge",
-            deadline="2026-03-15",
+            deadline=past_erc_deadline,
             lifecycle_status="closed",
             review_status="approved",
             eligibility_status="unconfirmed",
