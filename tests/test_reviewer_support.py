@@ -76,7 +76,11 @@ def test_summary_does_not_mutate_record():
 def test_cli_show_renders_summary(tmp_path, capsys):
     db_file = str(tmp_path / "cli_summary.db")
     conn = init_db(db_file)
-    opp = make_test_opp()
+    today = date.today()
+    opp = make_test_opp(
+        deadline=(today + timedelta(days=25)).isoformat(),
+        last_verified_at=today.isoformat(),
+    )
     insert_record(conn, opp)
     conn.close()
 
